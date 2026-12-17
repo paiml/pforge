@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Changed**
+
+- `pmcp` requirement raised from 2.18 to 2.27, which excludes earlier releases
+  ([release notes](https://github.com/paiml/rust-mcp-sdk/releases/tag/v2.27.0)).
+  pforge sets no auth provider, tool authorizer or identity headers, so the
+  2.27 behaviour changes do not apply.
+
 ## [0.2.1] - 2026-08-20
 
 **Fixed**
