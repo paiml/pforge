@@ -1832,7 +1832,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "pforge-bridge"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "once_cell",
  "pforge-runtime",
@@ -1844,7 +1844,7 @@ dependencies = [
 
 [[package]]
 name = "pforge-cli"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -1859,7 +1859,7 @@ dependencies = [
 
 [[package]]
 name = "pforge-codegen"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "pforge-config",
  "proc-macro2",
@@ -1874,7 +1874,7 @@ dependencies = [
 
 [[package]]
 name = "pforge-config"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "proptest",
  "rustc-hash",
@@ -1900,7 +1900,7 @@ dependencies = [
 
 [[package]]
 name = "pforge-integration-tests"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "pforge-config",
  "pforge-runtime",
@@ -1915,7 +1915,7 @@ dependencies = [
 
 [[package]]
 name = "pforge-macro"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1924,7 +1924,7 @@ dependencies = [
 
 [[package]]
 name = "pforge-runtime"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "aprender-db",
  "async-trait",
@@ -1988,9 +1988,9 @@ dependencies = [
 
 [[package]]
 name = "pmcp"
-version = "2.18.0"
+version = "2.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec1c2351e93d05616ad7f522a85af31512ffd992c8b9457e11962de821e1969b"
+checksum = "fa03d96cd8414cfff1844ac1ff8b307bd8c30194fd13800be4ce8084edb421f3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2033,9 +2033,9 @@ dependencies = [
 
 [[package]]
 name = "pmcp-widget-utils"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "634bc0497b4b363d182f278e4a51cf8666a4427f9c2dd7f9dcabee53b4455b7c"
+checksum = "d315a69c9e2b00ba4be58a04ce88fff377f877e7172703cc464ab22dd310b064"
 
 [[package]]
 name = "potential_utf"
