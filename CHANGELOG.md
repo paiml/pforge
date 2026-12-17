@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-17
+
 **Changed**
 
 - `pmcp` requirement raised from 2.18 to 2.27, which excludes earlier releases
