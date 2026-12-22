@@ -1,0 +1,27 @@
+metadata:
+  version: "1.0.0"
+  created: "2026-12-22"
+  author: pforge
+  description: >-
+    Every job of .github/workflows/ci.yml runs on self-hosted x64 runners, fork
+    code never reaches them, and the required `gate` check is red for a fork.
+  references:
+    - "https://github.com/paiml/pforge/issues/21"
+  kind: schema
+equations:
+  runner_labels:
+    formula: "for all job in ci.yml: labels(job) = {self-hosted, clean-room, tier2, X64}, except gate on a fork head"
+    domain: "jobs of .github/workflows/ci.yml, including the runs_on input of the shared call"
+    codomain: "set of runner label sets"
+    invariants:
+      - "The only hosted runner named is in the fork-head branch of gate.runs-on"
+      - "Every job with its own runs-on, except gate, has exactly the four labels and the same-repo guard"
+      - "ci is the only reusable-workflow call, and feature-matrix exists"
+      - "gate equals, as parsed YAML, the job pinned in the test: runner, timeout, empty permissions, needs, always() and both scripts"
+      - "continue-on-error appears nowhere, and there are no workflow-level defaults"
+falsification_tests:
+  - id: FALSIFY-CIRUN-001
+    rule: "workflow shape"
+    prediction: "ci.yml has no violation; a changed gate, another label set, a missing guard, a second reusable call, continue-on-error, defaults, a missing feature-matrix or a hosted runner gives one"
+    test: "cargo test -p pforge-integration-tests --lib"
+    if_fails: "ci.yml can schedule a job on an ARM or hosted runner, or run fork code"
