@@ -119,6 +119,16 @@ rm -rf "$PROJ_B_ROOT"; mkdir -p "$PROJ_B_ROOT"
   || fail "\`pforge new demo\` failed — the scaffold is the fixture for (B)"
 PROJ_B="$PROJ_B_ROOT/demo"
 [ -f "$PROJ_B/pforge.yaml" ] || fail "\`pforge new\` produced no pforge.yaml"
+# The scaffold serves as written, so add the native tool that must be refused.
+cat >> "$PROJ_B/pforge.yaml" <<'YAML'
+
+  - type: native
+    name: greet
+    description: "Greet someone"
+    handler:
+      path: handlers::greet::GreetHandler
+    params: {}
+YAML
 
 set +e
 REFUSAL=$( cd "$PROJ_B" && printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
@@ -127,7 +137,7 @@ RC=$?
 set -e
 
 if [ "$RC" -eq 0 ]; then
-  fail "\`pforge serve\` STARTED on a scaffold whose native handler it cannot dispatch. It would advertise a tool that always fails on call (paiml/pforge#12)."
+  fail "\`pforge serve\` STARTED on a project whose native handler it cannot dispatch. It would advertise a tool that always fails on call (paiml/pforge#12)."
 fi
 case "$REFUSAL" in
   *"refusing to start"*) : ;;
@@ -137,6 +147,6 @@ case "$REFUSAL" in
   *"pforge build"*) : ;;
   *) fail "the refusal does not say how to fix it (build the project's own binary)" ;;
 esac
-note "B: native scaffold correctly refused, naming the tool and the remedy"
+note "B: native tool correctly refused, naming the tool and the remedy"
 
 echo "dogfood-use: pforge round-tripped its own output through MCP, both sides of the invariant"

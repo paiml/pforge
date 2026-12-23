@@ -1,0 +1,33 @@
+metadata:
+  kind: pattern
+  version: "1.0.0"
+  created: "2026-12-22"
+  author: "paiml"
+  description: "What `pforge new` writes must work with the steps it prints"
+  references:
+    - "https://github.com/paiml/pforge/issues/23"
+
+equations:
+  scaffold_serves:
+    formula: "serve(new(name)) starts AND every t in tools_list answers tools_call"
+    invariants:
+      - "the scaffolded pforge.yaml declares only tools the generic binary dispatches"
+      - "closing stdin ends the server with exit status 0"
+
+proof_obligations:
+  - type: invariant
+    property: "Every advertised tool of a fresh scaffold is callable"
+    formal: "forall t in tools_list: tools_call(t) is not an error"
+
+falsification_tests:
+  - id: FALSIFY-SCAFFOLD-001
+    rule: "printed steps serve"
+    prediction: "pforge new then pforge serve answers initialize, tools/list and tools/call"
+    test: "cargo test -p pforge-cli --test e2e_scaffold_t printed_steps"
+    if_fails: "the scaffold declares a tool the generic binary cannot dispatch"
+
+qa_gate:
+  id: F-SCAFFOLD-001
+  name: "scaffold contract"
+  checks: ["FALSIFY-SCAFFOLD-001"]
+  pass_criteria: "all falsification tests pass"

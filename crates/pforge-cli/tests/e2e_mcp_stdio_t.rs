@@ -169,10 +169,10 @@ fn every_advertised_tool_is_callable() {
 
 /// The invariant, on the side that must REFUSE.
 ///
-/// `pforge new` scaffolds a `type: native` tool whose handler lives in the
-/// generated project's own src/. The generic `pforge serve` has no knowledge of
-/// that Rust, so it cannot dispatch it. Before the guard this shipped as a
-/// server that advertised `hello` and answered "Tool not found" on call.
+/// A `type: native` tool's handler lives in the project's own src/. The generic
+/// `pforge serve` has no knowledge of that Rust, so it cannot dispatch it. Before
+/// the guard this shipped as a server that advertised `hello` and answered
+/// "Tool not found" on call.
 #[test]
 fn native_scaffold_refuses_to_start_rather_than_advertise_what_it_cannot_dispatch() {
     let root = scratch("native");
@@ -183,10 +183,17 @@ fn native_scaffold_refuses_to_start_rather_than_advertise_what_it_cannot_dispatc
         .expect("`pforge new` must run");
     assert!(out.status.success(), "`pforge new demo` failed");
     let proj = root.join("demo");
-    assert!(
-        proj.join("pforge.yaml").is_file(),
-        "scaffold produced no pforge.yaml"
-    );
+    // The scaffold itself serves (e2e_scaffold_t), so add the native tool here.
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(proj.join("pforge.yaml"))
+        .and_then(|mut f| {
+            f.write_all(
+                b"\n  - type: native\n    name: greet\n    description: \"Greet\"\n    \
+                  handler:\n      path: handlers::greet::GreetHandler\n    params: {}\n",
+            )
+        })
+        .expect("add a native tool to the scaffold");
 
     let child = Command::new(bin())
         .arg("serve")
@@ -205,7 +212,7 @@ fn native_scaffold_refuses_to_start_rather_than_advertise_what_it_cannot_dispatc
          starting means advertising a tool that always fails on call"
     );
     assert!(
-        stderr.contains("refusing to start") && stderr.contains("hello"),
+        stderr.contains("refusing to start") && stderr.contains("greet"),
         "the refusal must name the offending tool so the operator can act on it; \
          stderr was:\n{stderr}"
     );

@@ -1853,6 +1853,7 @@ dependencies = [
  "pforge-codegen",
  "pforge-config",
  "pforge-runtime",
+ "serde_json",
  "tempfile",
  "tokio",
 ]
