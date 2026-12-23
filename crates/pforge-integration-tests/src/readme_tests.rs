@@ -8,6 +8,7 @@ use std::path::Path;
 const CLI_SOURCE: &str = include_str!("../../pforge-cli/src/main.rs");
 const CLI_README: &str = include_str!("../../pforge-cli/README.md");
 const ROOT_README: &str = include_str!("../../../README.md");
+const INSTALL: &str = include_str!("../../../INSTALL.md");
 
 const REPO_URLS: [&str; 3] = [
     "https://github.com/paiml/pforge/blob/main/",
@@ -190,4 +191,10 @@ fn subcommand_names_follow_clap() {
     let source =
         "enum Commands {\n    New {\n        name: String,\n    },\n    DryRun,\n}\n    Later,\n";
     assert_eq!(subcommands(source), ["new", "dry-run"]);
+}
+
+#[test]
+fn install_guide_names_only_real_commands_and_paths() {
+    assert_eq!(unknown_subcommands(INSTALL), Vec::<&str>::new());
+    assert_eq!(missing_paths(INSTALL, ""), Vec::<String>::new());
 }
