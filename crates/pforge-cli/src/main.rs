@@ -2,7 +2,6 @@ mod commands;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use std::time::Duration;
 
 #[derive(Parser)]
 #[command(name = "pforge")]
@@ -61,19 +60,6 @@ enum Commands {
 }
 
 fn main() -> Result<()> {
-    let runtime = tokio::runtime::Runtime::new()?;
-    let result = runtime.block_on(run());
-    // Dropping running calls kills their tools. Bounded, because after a signal
-    // the blocking stdin read still waits on a client that may never close.
-    runtime.shutdown_timeout(Duration::from_secs(1));
-    // Only now, with the tools dead, end by the signal that asked for it.
-    if let Some(signal) = result? {
-        commands::serve::end_by(signal);
-    }
-    Ok(())
-}
-
-async fn run() -> Result<Option<i32>> {
     let cli = Cli::parse();
 
     match cli.command {
@@ -84,12 +70,12 @@ async fn run() -> Result<Option<i32>> {
             commands::build::execute(release)?;
         }
         Commands::Serve { config } => {
-            return commands::serve::until_signalled(commands::serve::execute(&config)).await;
+            pforge_runtime::run_until_stopped(commands::serve::execute(&config))?;
         }
         Commands::Dev { config, watch } => {
-            return commands::serve::until_signalled(commands::dev::execute(&config, watch)).await;
+            pforge_runtime::run_until_stopped(commands::dev::execute(&config, watch))?;
         }
     }
 
-    Ok(None)
+    Ok(())
 }

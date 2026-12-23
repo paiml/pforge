@@ -10,6 +10,7 @@ metadata:
   references:
   - 'https://github.com/paiml/pforge/issues/18'
   - 'crates/pforge-runtime/src/handlers/cli.rs — CliHandler::execute()'
+  - 'crates/pforge-runtime/src/shutdown.rs — run_until_stopped()'
 equations:
   abandoned_call:
     formula: |

@@ -33,7 +33,7 @@ tokio = { workspace = true }
 notify = "8.2"
 notify-debouncer-mini = "0.7"
 
-[target.'cfg(unix)'.dependencies]
+[target.'cfg(unix)'.dev-dependencies]
 libc = "0.2"
 
 [dev-dependencies]
