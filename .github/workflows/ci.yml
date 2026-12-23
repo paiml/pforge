@@ -18,6 +18,9 @@ jobs:
     uses: paiml/.github/.github/workflows/sovereign-ci.yml@main
     with:
       repo: ${{ github.event.repository.name }}
+      # The pinned CI image is amd64 only, so x64 is asked for here and does not
+      # depend on the default.
+      runs_on: '["self-hosted","clean-room","tier2","X64"]'
     secrets: inherit
 
   # The org ruleset "Green Main — unified gate enforcement" requires a status
@@ -27,12 +30,24 @@ jobs:
   # "the base branch policy prohibits the merge" with all checks green.
   #
   # This is the same unprefixed top-level job pmat carries for the same reason.
+  # A fork head is refused on a hosted runner: it never reaches a self-hosted
+  # one, and the gate is red rather than skipped. The hosted name is allowed
+  # only because this job has no checkout, no secrets and no permissions, and
+  # only the refuse step runs there.
   gate:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository) && fromJSON('["ubuntu-latest"]') || fromJSON('["self-hosted","clean-room","tier2","X64"]') }}
+    timeout-minutes: 5
+    permissions: {}
     needs: [ci, feature-matrix]
     if: always()
     steps:
+      - name: Refuse a fork head (skipped is not passing)
+        if: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          echo "::error::fork-head pull request; paiml accepts no fork contributions"
+          exit 1 # fork
       - name: Check required jobs
+        if: ${{ !startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           if [ "${{ needs.ci.result }}" != "success" ]; then
             echo "ci failed: ${{ needs.ci.result }}"
@@ -54,11 +69,10 @@ jobs:
   # A feature matrix that is never run drifts back immediately, so this job is
   # the guard, not the one-time fix.
   feature-matrix:
-    # The fleet, not ubuntu-latest: .cargo/config.toml pins an ABSOLUTE
-    # target-dir (/mnt/zram/targets/pforge) that only exists on fleet machines,
-    # so a GitHub-hosted cargo job in this repo dies with
-    # "failed to create directory `/mnt/zram/targets`: Permission denied".
-    runs-on: [self-hosted, clean-room]
+    # Same fork guard as the shared jobs: fork code never runs on these seats.
+    # The gate needs this job to succeed, so a skip is still red.
+    if: ${{ !startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, clean-room, tier2, X64]
     strategy:
       fail-fast: false
       # Seven legs at once each hold a runner slot on a SHARED 16-runner fleet
@@ -82,9 +96,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # That absolute target-dir is SHARED by every job on the machine, and
-      # seven matrix legs writing one target dir race each other. Give each leg
-      # its own under the per-job temp.
+      # A runner may give its jobs one shared target dir, and seven matrix legs
+      # writing one target dir race each other. Give each leg its own under the
+      # per-job temp.
       #
       # Set here rather than in job-level `env:` because the `runner` context is
       # not available there — using it silently makes the whole workflow file

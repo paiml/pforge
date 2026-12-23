@@ -1,0 +1,315 @@
+//! Contract: `contracts/ci-x64-runners-v1.yaml`.
+use serde_yaml::Value;
+
+const CI: &str = include_str!("../../../.github/workflows/ci.yml");
+const LABELS: [&str; 4] = ["self-hosted", "clean-room", "tier2", "X64"];
+const SAME_REPO: &str = "${{ !startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository }}";
+
+/// The whole `gate` job. It is the required check and it may run on a hosted
+/// runner, so any difference from this is a violation.
+const GATE: &str = r#"
+runs-on: ${{ (startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository) && fromJSON('["ubuntu-latest"]') || fromJSON('["self-hosted","clean-room","tier2","X64"]') }}
+timeout-minutes: 5
+permissions: {}
+needs: [ci, feature-matrix]
+if: always()
+steps:
+  - name: Refuse a fork head (skipped is not passing)
+    if: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository }}
+    run: |
+      echo "::error::fork-head pull request; paiml accepts no fork contributions"
+      exit 1 # fork
+  - name: Check required jobs
+    if: ${{ !startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository }}
+    run: |
+      if [ "${{ needs.ci.result }}" != "success" ]; then
+        echo "ci failed: ${{ needs.ci.result }}"
+        exit 1
+      fi
+      if [ "${{ needs.feature-matrix.result }}" != "success" ]; then
+        echo "feature-matrix failed: ${{ needs.feature-matrix.result }}"
+        exit 1
+      fi
+      echo "ci passed"
+"#;
+
+fn exactly_the_labels(value: &Value) -> bool {
+    value.as_sequence().is_some_and(|seq| {
+        seq.len() == LABELS.len()
+            && LABELS
+                .iter()
+                .all(|label| seq.iter().any(|v| v.as_str() == Some(label)))
+    })
+}
+
+fn names_hosted(value: &Value) -> bool {
+    match value {
+        Value::String(s) => ["ubuntu-", "windows-", "macos-"]
+            .iter()
+            .any(|hosted| s.contains(hosted)),
+        Value::Sequence(seq) => seq.iter().any(names_hosted),
+        Value::Mapping(map) => map.iter().any(|(k, v)| names_hosted(k) || names_hosted(v)),
+        _ => false,
+    }
+}
+
+fn has_key(value: &Value, key: &str) -> bool {
+    match value {
+        Value::Sequence(seq) => seq.iter().any(|v| has_key(v, key)),
+        Value::Mapping(map) => map
+            .iter()
+            .any(|(k, v)| k.as_str() == Some(key) || has_key(v, key)),
+        _ => false,
+    }
+}
+
+fn check(bad: &mut Vec<String>, ok: bool, what: &str) {
+    if !ok {
+        bad.push(what.to_string());
+    }
+}
+
+fn shared_call(bad: &mut Vec<String>, shared: &Value) {
+    let uses = shared["uses"].as_str();
+    check(
+        bad,
+        uses.is_some_and(|u| u.contains("/sovereign-ci.yml@")),
+        "ci: not the shared CI call",
+    );
+    let runs_on = shared["with"]["runs_on"]
+        .as_str()
+        .and_then(|s| serde_yaml::from_str::<Value>(s).ok());
+    check(
+        bad,
+        runs_on.as_ref().is_some_and(exactly_the_labels),
+        "ci: with.runs_on is not exactly the four labels",
+    );
+}
+
+/// `gate` is pinned whole and `ci` is the shared call. Every other job brings
+/// its own runner, so it needs the exact labels and the fork guard.
+fn other_jobs(bad: &mut Vec<String>, jobs: &Value) {
+    for (name, job) in jobs.as_mapping().expect("jobs") {
+        let name = name.as_str().unwrap_or_default();
+        if name == "gate" {
+            continue;
+        }
+        if !job["uses"].is_null() {
+            let what = format!("{name}: a second reusable-workflow call");
+            check(bad, name == "ci", &what);
+            continue;
+        }
+        check(
+            bad,
+            exactly_the_labels(&job["runs-on"]),
+            &format!("{name}: runs-on is not exactly the four labels"),
+        );
+        check(
+            bad,
+            job["if"].as_str() == Some(SAME_REPO),
+            &format!("{name}: no fork guard"),
+        );
+    }
+    check(
+        bad,
+        jobs["feature-matrix"].is_mapping(),
+        "feature-matrix: missing",
+    );
+}
+
+fn pinned_gate(bad: &mut Vec<String>, gate: &Value) {
+    let pinned: Value = serde_yaml::from_str(GATE).expect("GATE is YAML");
+    check(bad, *gate == pinned, "gate: differs from the pinned job");
+}
+
+/// Keys that would let a failure pass, or change how every script runs.
+fn forbidden_keys(bad: &mut Vec<String>, doc: &Value) {
+    check(
+        bad,
+        !has_key(doc, "continue-on-error"),
+        "continue-on-error is set",
+    );
+    check(
+        bad,
+        doc.get("defaults").is_none(),
+        "workflow-level defaults",
+    );
+}
+
+/// The one permitted hosted name is in gate.runs-on, which is pinned.
+fn hosted_names(bad: &mut Vec<String>, mut doc: Value) {
+    if let Some(gate) = doc["jobs"]["gate"].as_mapping_mut() {
+        gate.remove("runs-on");
+    }
+    check(bad, !names_hosted(&doc), "a hosted runner is named");
+}
+
+fn violations(yaml: &str) -> Vec<String> {
+    let doc: Value = serde_yaml::from_str(yaml).expect("ci.yml is YAML");
+    let mut bad = Vec::new();
+    shared_call(&mut bad, &doc["jobs"]["ci"]);
+    other_jobs(&mut bad, &doc["jobs"]);
+    pinned_gate(&mut bad, &doc["jobs"]["gate"]);
+    forbidden_keys(&mut bad, &doc);
+    hosted_names(&mut bad, doc);
+    bad
+}
+
+#[test]
+fn ci_yml_keeps_every_job_on_self_hosted_x64() {
+    assert_eq!(violations(CI), Vec::<String>::new());
+}
+
+/// Each rule must be able to fail: break one thing, expect its message.
+#[test]
+fn each_rule_fails_on_a_broken_ci_yml() {
+    const GATE_DIFFERS: &str = "gate: differs from the pinned job";
+    const COE: &str = "continue-on-error is set";
+    let cases = [
+        // The shared call.
+        (
+            "/sovereign-ci.yml@",
+            "/other.yml@",
+            "ci: not the shared CI call",
+        ),
+        (
+            r#"runs_on: '["self-hosted","clean-room","tier2","X64"]'"#,
+            r#"runs_on: '["self-hosted","clean-room"]'"#,
+            "ci: with.runs_on is not exactly",
+        ),
+        (
+            r#"runs_on: '["self-hosted","clean-room","tier2","X64"]'"#,
+            r#"runs_on: '["self-hosted","clean-room","tier2","X64","ARM64"]'"#,
+            "ci: with.runs_on is not exactly",
+        ),
+        // Jobs with their own runner.
+        (
+            "runs-on: [self-hosted, clean-room, tier2, X64]",
+            "runs-on: [self-hosted, clean-room, tier2]",
+            "feature-matrix: runs-on is not exactly",
+        ),
+        (
+            "runs-on: [self-hosted, clean-room, tier2, X64]",
+            "runs-on: [self-hosted, clean-room, tier2, X64, ARM64]",
+            "feature-matrix: runs-on is not exactly",
+        ),
+        (
+            "runs-on: [self-hosted, clean-room, tier2, X64]",
+            "runs-on: ubuntu-latest",
+            "a hosted runner is named",
+        ),
+        (
+            "\n    if: ${{ !startsWith",
+            "\n    x-if: ${{ !startsWith",
+            "feature-matrix: no fork guard",
+        ),
+        (
+            "jobs:\n",
+            "jobs:\n  extra:\n    runs-on: [self-hosted, clean-room, tier2, X64]\n    steps:\n      - run: cargo test\n",
+            "extra: no fork guard",
+        ),
+        (
+            "jobs:\n",
+            "jobs:\n  extra:\n    uses: o/r/.github/workflows/x.yml@main\n",
+            "extra: a second reusable-workflow call",
+        ),
+        (
+            "  feature-matrix:\n",
+            "  other-matrix:\n",
+            "feature-matrix: missing",
+        ),
+        // Anywhere in the file.
+        (
+            "jobs:\n",
+            "defaults:\n  run:\n    shell: sh\njobs:\n",
+            "workflow-level defaults",
+        ),
+        (
+            "      - name: Check required jobs\n",
+            "      - name: Check required jobs\n        continue-on-error: true\n",
+            COE,
+        ),
+        (
+            "      - name: Refuse a fork head (skipped is not passing)\n",
+            "      - name: Refuse a fork head (skipped is not passing)\n        continue-on-error: true\n",
+            COE,
+        ),
+        (
+            "  feature-matrix:\n",
+            "  feature-matrix:\n    continue-on-error: true\n",
+            COE,
+        ),
+        (
+            "      - uses: actions/checkout@v5\n",
+            "      - uses: actions/checkout@v5\n        continue-on-error: true\n",
+            COE,
+        ),
+        // The gate.
+        (
+            "ci failed: ${{ needs.ci.result }}\"\n            exit 1",
+            "ci failed: ${{ needs.ci.result }}\"\n            exit 0",
+            GATE_DIFFERS,
+        ),
+        (
+            "feature-matrix failed: ${{ needs.feature-matrix.result }}\"\n            exit 1",
+            "feature-matrix failed: ${{ needs.feature-matrix.result }}\"\n            exit 0",
+            GATE_DIFFERS,
+        ),
+        ("exit 1 # fork", "exit 0 # was exit 1", GATE_DIFFERS),
+        ("exit 1 # fork", "exit 1 || true", GATE_DIFFERS),
+        (
+            "      - name: Check required jobs\n",
+            "      - name: Check required jobs\n        env:\n          T: ${{ toJSON(secrets) }}\n",
+            GATE_DIFFERS,
+        ),
+        (
+            "      - name: Check required jobs\n",
+            "      - name: Check required jobs\n        env:\n          T: ${{ secrets['T'] }}\n",
+            GATE_DIFFERS,
+        ),
+        (
+            "      - name: Check required jobs\n",
+            "      - name: Check required jobs\n        env:\n          T: ${{ secrets.T }}\n",
+            GATE_DIFFERS,
+        ),
+        (
+            "      - name: Check required jobs\n",
+            "      - uses: actions/checkout@v5\n      - name: Check required jobs\n",
+            GATE_DIFFERS,
+        ),
+        (
+            "      - name: Check required jobs\n        if: ",
+            "      - name: Check required jobs\n        x-if: ",
+            GATE_DIFFERS,
+        ),
+        (
+            r#"|| fromJSON('["self-hosted","#,
+            r#"|| fromJSON('["#,
+            GATE_DIFFERS,
+        ),
+        ("  gate:\n", "  gate:\n    name: other\n", GATE_DIFFERS),
+        ("if: always()", "if: success()", GATE_DIFFERS),
+        ("needs: [ci, feature-matrix]", "needs: [ci]", GATE_DIFFERS),
+        (
+            "needs: [ci, feature-matrix]",
+            "needs: [feature-matrix]",
+            GATE_DIFFERS,
+        ),
+        (
+            r#"needs.ci.result }}" != "success""#,
+            r#"needs.ci.result }}" == "failure""#,
+            GATE_DIFFERS,
+        ),
+        ("permissions: {}", "permissions: write-all", GATE_DIFFERS),
+        ("permissions: {}", "x-permissions: {}", GATE_DIFFERS),
+    ];
+    let mut missed = Vec::new();
+    for (from, to, message) in cases {
+        assert!(CI.contains(from), "ci.yml no longer holds {from:?}");
+        let found = violations(&CI.replacen(from, to, 1));
+        if !found.iter().any(|v| v.contains(message)) {
+            missed.push(format!("{to:?} wants {message:?}, got {found:?}"));
+        }
+    }
+    assert_eq!(missed, Vec::<String>::new());
+}
