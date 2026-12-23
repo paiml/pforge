@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The fuzzing workflow runs on self-hosted x86_64 runners and keeps its nightly
   toolchain in the job folder.
 
+**Removed**
+
+- `install.sh`: it downloaded release files that do not exist (#31).
+
 **Fixed**
 
 - `pforge new` followed by `pforge serve` now gives a running server: the

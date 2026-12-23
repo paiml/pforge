@@ -547,7 +547,6 @@ Production Readiness: ███████████████████�
 - ✅ Created Dockerfile.alpine (minimal Alpine image, <20MB)
 - ✅ Created docker-compose.yml (development and production services)
 - ✅ Created Formula/pforge.rb (Homebrew distribution for macOS/Linux)
-- ✅ Created install.sh (one-line installer with platform detection)
 - ✅ Created comprehensive INSTALL.md (355+ lines):
   - Multiple installation methods (cargo, homebrew, docker, binary, source)
   - Platform-specific instructions (Linux distros, macOS, Windows)
