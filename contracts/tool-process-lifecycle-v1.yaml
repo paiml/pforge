@@ -14,11 +14,12 @@ equations:
   abandoned_call:
     formula: |
       abandoned(call) => no running process in group(call) within 5 s
-    domain: call in {timeout, stdin EOF, client killed, SIGINT, SIGTERM, SIGHUP}
+    domain: call in {timeout, stdin EOF, client killed, unignored SIGINT/TERM/HUP}
     codomain: process group of the tool is empty
     invariants:
     - A call that returns output leaves processes it detached alone
     - A tool reads EOF on stdin, never the client's messages
+    - A stop signal ignored at start stays ignored; any other ends the server by it
     preconditions:
     - the server is not itself killed with SIGKILL
     - the tool does not move its children out of its process group
