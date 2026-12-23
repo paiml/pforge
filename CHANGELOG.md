@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Changed**
+
+- The test of the workflows now pins the shared CI call and its events, refuses a
+  workflow-level `env` and a job `gate` does not need, and lists the actions a
+  scheduled workflow may use (#32). A scheduled workflow may also name no secret,
+  run no publishing command and continue past no failure, so a fuzzing crash now
+  fails its job and uploads the crash files.
+
 ## [0.2.3] - 2026-12-25
 
 **Changed**

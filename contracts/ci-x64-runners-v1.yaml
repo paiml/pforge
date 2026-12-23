@@ -9,6 +9,7 @@ metadata:
   references:
     - "https://github.com/paiml/pforge/issues/21"
     - "https://github.com/paiml/pforge/issues/52"
+    - "https://github.com/paiml/pforge/issues/32"
   kind: schema
 equations:
   runner_labels:
@@ -22,14 +23,19 @@ equations:
       - "ci is the only reusable-workflow call, it sets test_via_coverage (the coverage run is the test run), and feature-matrix exists"
       - "gate equals, as parsed YAML, the job pinned in the test: runner, timeout, empty permissions, needs, always() and both scripts"
       - "continue-on-error appears nowhere, and there are no workflow-level defaults"
+      - "ci equals, as parsed YAML, the call pinned in the test, so another input is a visible edit of that copy"
+      - "There is no workflow-level env: it would reach the shell and cargo of every job written here"
+      - "Keys are compared as written: GitHub's published parsers match them by case and refuse two that differ only in case"
+      - "on equals the pinned events and branch filters"
+      - "Every job except gate is in gate.needs: gate is the only required check, so a job it does not need could fail and the change still merge"
 falsification_tests:
   - id: FALSIFY-CIRUN-001
     rule: "workflow shape"
-    prediction: "ci.yml has no violation; a changed gate, another label set, a missing guard, a second reusable call, continue-on-error, defaults, a missing feature-matrix or a hosted runner gives one"
+    prediction: "ci.yml has no violation; a changed gate, another label set, a missing guard, a second reusable call, another input, continue-on-error, defaults, env, another event, a job gate does not need, a missing feature-matrix or a hosted runner gives one"
     test: "cargo test -p pforge-integration-tests --lib"
     if_fails: "ci.yml can schedule a job on an ARM or hosted runner, or run fork code"
   - id: FALSIFY-CIRUN-002
-    rule: "scheduled workflows: the four labels, a timeout, this repository only, contents read, no sudo or toolchain action"
-    prediction: "nightly.yml and fuzz.yml have no violation; another label set, trigger or permission, a missing timeout or guard, sudo or a toolchain action gives one"
+    rule: "scheduled workflows: the four labels, a timeout, this repository only, contents read, no sudo, only actions/checkout, actions/cache and actions/upload-artifact, no continue-on-error, no secret or token named, no publishing command (a list of names, not a proof)"
+    prediction: "nightly.yml and fuzz.yml have no violation; another label set, trigger or permission, a missing timeout or guard, sudo, any other action, continue-on-error, a secret or token in any form or cargo publish, gh release, git push or git tag gives one"
     test: "cargo test -p pforge-integration-tests --lib"
     if_fails: "a scheduled workflow can run on a hosted or ARM runner, in a fork, or publish"

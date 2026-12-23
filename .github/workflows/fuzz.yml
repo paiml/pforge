@@ -57,9 +57,8 @@ jobs:
       # because the fuzzer never started — and absence of evidence was read as
       # evidence of absence.
       #
-      # continue-on-error is defensible for a FINDING: a crash should upload
-      # artifacts rather than wedge the lane. It is never right for a target
-      # that does not compile. That is a broken lane, not a result.
+      # No step may continue past a failure. A crash fails the job, which is what
+      # starts the upload below; `!cancelled()` still runs the later targets.
       - name: Build all fuzz targets (a target that cannot build is a broken lane)
         run: |
           set -euo pipefail
@@ -77,25 +76,24 @@ jobs:
             -max_total_time=${{ github.event.inputs.duration || '300' }} \
             -runs=100000 \
             -print_final_stats=1
-        continue-on-error: true
         id: fuzz_config
 
       - name: Run fuzz_handler_dispatch
+        if: ${{ !cancelled() }}
         run: |
           cargo +nightly fuzz run fuzz_handler_dispatch -- \
             -max_total_time=${{ github.event.inputs.duration || '300' }} \
             -runs=100000 \
             -print_final_stats=1
-        continue-on-error: true
         id: fuzz_handler
 
       - name: Run fuzz_validation
+        if: ${{ !cancelled() }}
         run: |
           cargo +nightly fuzz run fuzz_validation -- \
             -max_total_time=${{ github.event.inputs.duration || '300' }} \
             -runs=100000 \
             -print_final_stats=1
-        continue-on-error: true
         id: fuzz_validation
 
       # A run step that was skipped or died instantly still leaves outcome
