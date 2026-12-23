@@ -13,11 +13,18 @@ equations:
     invariants:
       - "the scaffolded pforge.yaml declares only tools the generic binary dispatches"
       - "closing stdin ends the server with exit status 0"
+  version_pin:
+    formula: "pin(new(name), pforge-*) = version(pforge)"
+    invariants:
+      - "the generated Cargo.toml follows the version of the binary that wrote it"
 
 proof_obligations:
   - type: invariant
     property: "Every advertised tool of a fresh scaffold is callable"
     formal: "forall t in tools_list: tools_call(t) is not an error"
+  - type: invariant
+    property: "The generated version pin equals the workspace version"
+    formal: "pin = CARGO_PKG_VERSION"
 
 falsification_tests:
   - id: FALSIFY-SCAFFOLD-001
@@ -25,9 +32,19 @@ falsification_tests:
     prediction: "pforge new then pforge serve answers initialize, tools/list and tools/call"
     test: "cargo test -p pforge-cli --test e2e_scaffold_t printed_steps"
     if_fails: "the scaffold declares a tool the generic binary cannot dispatch"
+  - id: FALSIFY-SCAFFOLD-002
+    rule: "pin follows the workspace"
+    prediction: "both pforge dependencies carry the binary's own version"
+    test: "cargo test -p pforge-cli --test e2e_scaffold_t version_pin"
+    if_fails: "a literal version was written into the template"
+  - id: FALSIFY-SCAFFOLD-003
+    rule: "generated crate is a server"
+    prediction: "the generated project builds against this workspace and serves a native tool"
+    test: "cargo test -p pforge-cli --test e2e_scaffold_t -- --ignored"
+    if_fails: "the generated crate does not compile or does not register its handler"
 
 qa_gate:
   id: F-SCAFFOLD-001
   name: "scaffold contract"
-  checks: ["FALSIFY-SCAFFOLD-001"]
+  checks: ["FALSIFY-SCAFFOLD-001", "FALSIFY-SCAFFOLD-002", "FALSIFY-SCAFFOLD-003"]
   pass_criteria: "all falsification tests pass"

@@ -1,11 +1,23 @@
-use pforge_runtime::*;
+//! {{PROJECT_NAME}}: serves `pforge.yaml`, with this project's Rust handlers.
+//!
+//! `pforge serve` runs `cli`, `http` and `pipeline` tools without building this.
+//! For a `native` tool, register its handler here and declare a tool of the same
+//! name in pforge.yaml. Then run `pforge build`, and start the built binary from
+//! this folder. A `greet` handler is registered already, ready to be declared.
 
 mod handlers;
 
+use pforge_runtime::McpServer;
+
 #[tokio::main]
-async fn main() -> Result<()> {
-    // Server will be auto-generated from pforge.yaml
-    // This is a placeholder - actual implementation in later tickets
-    println!("{{PROJECT_NAME}} MCP server");
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let config = pforge_config::parse_config("pforge.yaml".as_ref())?;
+    let server = McpServer::new(config);
+    server
+        .registry()
+        .write()
+        .await
+        .register("greet", handlers::greet::GreetHandler);
+    server.run().await?;
     Ok(())
 }
