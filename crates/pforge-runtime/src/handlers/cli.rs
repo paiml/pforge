@@ -78,17 +78,25 @@ impl CliHandler {
         cmd.stdout(Stdio::piped());
         cmd.stderr(Stdio::piped());
 
-        // An abandoned call (timeout, server shutdown) must end the tool.
+        // An abandoned call (timeout, server shutdown) must end the tool, and
+        // on Unix everything the tool started.
         cmd.kill_on_drop(true);
+        #[cfg(unix)]
+        cmd.process_group(0);
 
         // Execute with timeout
         let exec_future = async {
-            let output = cmd.output().await.map_err(|e| {
+            let failed = |e: std::io::Error| {
                 Error::Handler(format!(
                     "Failed to execute command '{}': {}",
                     self.command, e
                 ))
-            })?;
+            };
+            let child = cmd.spawn().map_err(failed)?;
+            let mut group = ProcessGroup(child.id());
+            let output = child.wait_with_output().await.map_err(failed)?;
+            // It finished: whatever it detached on purpose is left alone.
+            group.0 = None;
 
             Ok::<_, Error>(CliOutput {
                 stdout: String::from_utf8_lossy(&output.stdout).to_string(),
@@ -103,6 +111,27 @@ impl CliHandler {
                 .map_err(|_| Error::Timeout)?
         } else {
             exec_future.await
+        }
+    }
+}
+
+/// Kills a tool's whole process group when the call is dropped unfinished.
+/// `kill_on_drop` alone reaches only the direct child.
+#[cfg_attr(not(unix), allow(dead_code))]
+struct ProcessGroup(Option<u32>);
+
+impl Drop for ProcessGroup {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        if let Some(pgid) = self.0 {
+            // The shell's `kill` needs neither `unsafe` nor a new dependency.
+            // Its output is discarded: stdout is the MCP channel.
+            let _ = std::process::Command::new("/bin/sh")
+                .args(["-c", &format!("kill -s KILL -- -{pgid}")])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
         }
     }
 }
