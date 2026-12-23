@@ -13,7 +13,7 @@ equations:
     domain: "r in {crates/pforge-cli/README.md, README.md, INSTALL.md}"
     codomain: "bool"
     invariants:
-      - "a `pforge <word>` in code names a variant of the CLI's Commands enum"
+      - "a `pforge <word>` run by a line of shell names a variant of the CLI's Commands enum"
       - "a relative link, a repository URL or a top-level folder path in r exists"
       - "the quick start of README.md shows the pforge.yaml that `pforge new` writes"
       - "both READMEs show one `greet` entry, and the CLI one the handler `pforge new` writes"
