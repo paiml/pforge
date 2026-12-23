@@ -44,29 +44,88 @@ fn variant_name(line: &str) -> Option<String> {
     Some(name)
 }
 
-/// The code in a README: each line of a fenced block, each inline span.
-fn code_snippets(text: &str) -> Vec<&str> {
-    let mut fenced = false;
+/// The lines of shell in a document: inline code, and the lines of a fence that
+/// is marked as shell or not marked at all. Other fences are not read.
+fn shell_snippets(text: &str) -> Vec<&str> {
+    let mut fence = None;
     let mut snippets = Vec::new();
     for line in text.lines() {
-        if line.trim_start().starts_with("```") {
-            fenced = !fenced;
-        } else if fenced {
-            snippets.push(line.trim());
-        } else {
+        if let Some(mark) = line.trim_start().strip_prefix("```") {
+            fence = if fence.is_some() {
+                None
+            } else {
+                let label = mark
+                    .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+                    .find(|word| !word.is_empty());
+                Some(matches!(
+                    label.unwrap_or_default().to_ascii_lowercase().as_str(),
+                    "" | "bash" | "sh" | "shell" | "console" | "zsh" | "shell-session"
+                ))
+            };
+        } else if fence == Some(true) {
+            snippets.push(line);
+        } else if fence.is_none() {
             snippets.extend(line.split('`').skip(1).step_by(2));
         }
     }
     snippets
 }
 
-/// The words that follow `pforge` in code, leaving out flags.
+/// Cuts a line of shell into its commands. Quoted text is never cut, and a `#`
+/// opens a comment only outside quotes, at the start of a word.
+fn commands(line: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let (mut start, mut end) = (0, line.len());
+    let (mut quote, mut word_start) = (None, true);
+    for (i, c) in line.char_indices() {
+        if let Some(open) = quote {
+            quote = (c != open).then_some(open);
+        } else if matches!(c, '"' | '\'') && !line[..i].ends_with('\\') {
+            quote = Some(c);
+        } else if ";|&()`".contains(c) {
+            found.push(&line[start..i]);
+            start = i + 1;
+        } else if c == '#' && word_start {
+            end = i;
+            break;
+        }
+        word_start = c.is_whitespace() || ";|&()`".contains(c);
+    }
+    found.push(&line[start..end]);
+    found
+}
+
+/// The word after `pforge` in one command, unless it is a flag. A leading `$`,
+/// `NAME=value`, `sudo`, `env`, `time`, `exec`, `{`, `!`, `if`, `then`, `do`
+/// and `else` are passed over.
+///
+/// Not seen: a command inside quotes (`"$(pforge x)"`, `sh -c 'pforge x'`), a
+/// line continued with a backslash, options of the leading words (`sudo -E`),
+/// a quoted value with a space, other leading words (`nohup`, `while`,
+/// `xargs`). An escaped quote inside quotes (`"a\"b"`) ends them too early.
+fn subcommand_of(command: &str) -> Option<&str> {
+    let mut words = command.split_whitespace().skip_while(|word| {
+        let assigns = word.split_once('=').is_some_and(|(name, _)| {
+            !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        });
+        assigns
+            || matches!(
+                *word,
+                "$" | "sudo" | "env" | "time" | "exec" | "{" | "!" | "if" | "then" | "do" | "else"
+            )
+    });
+    let program = words.next()?.rsplit('/').next()?;
+    words
+        .next()
+        .filter(|next| program == "pforge" && !next.starts_with('-'))
+}
+
+/// The subcommands a document tells its reader to run.
 fn named_subcommands(text: &str) -> Vec<&str> {
-    code_snippets(text)
+    shell_snippets(text)
         .into_iter()
-        .filter_map(|code| code.trim_start_matches("$ ").strip_prefix("pforge "))
-        .filter_map(|args| args.split_whitespace().next())
-        .filter(|word| !word.starts_with('-'))
+        .flat_map(commands)
+        .filter_map(subcommand_of)
         .collect()
 }
 
@@ -149,6 +208,49 @@ fn cli_readme_names_only_real_subcommands() {
 fn unknown_subcommand_is_reported_inline_and_fenced() {
     let text = "`pforge test`\n```bash\n$ pforge quality\npforge --help\n```\n`pforge serve`";
     assert_eq!(unknown_subcommands(text), ["test", "quality"]);
+}
+
+#[test]
+fn a_line_of_shell_names_the_subcommand_its_reader_would_run() {
+    let cases: &[(&str, &[&str])] = &[
+        ("`$(pforge quality)`", &["quality"]),
+        ("`true;pforge quality`", &["quality"]),
+        ("`./target/release/pforge quality`", &["quality"]),
+        ("`echo \"# 1\" && pforge quality`", &["quality"]),
+        ("```sh\necho `pforge quality`\n```", &["quality"]),
+        ("```\ntrue | pforge quality\n```", &["quality"]),
+        ("`cd my-server && pforge test`", &["test"]),
+        ("`RUST_LOG=debug pforge quality`", &["quality"]),
+        ("`sudo env time exec pforge quality`", &["quality"]),
+        ("`pforge Quality`", &["Quality"]),
+        ("```Bash\ntrue;pforge quality\n```", &["quality"]),
+        ("```bash title=x\ntrue;pforge quality\n```", &["quality"]),
+        ("```zsh\ntrue;pforge quality\n```", &["quality"]),
+        ("```shell-session\n$ true;pforge quality\n```", &["quality"]),
+        ("```sh,ignore\ntrue;pforge quality\n```", &["quality"]),
+        ("```{.bash}\ntrue;pforge quality\n```", &["quality"]),
+        ("`{ pforge quality; }`", &["quality"]),
+        ("`! pforge quality`", &["quality"]),
+        ("`if pforge quality`", &["quality"]),
+        ("`true; then pforge quality`", &["quality"]),
+        ("`true; do pforge quality`", &["quality"]),
+        ("`true; else pforge quality`", &["quality"]),
+        ("`echo \\\"; pforge quality`", &["quality"]),
+        ("```rust\npforge quality\n```", &[]),
+        ("`(cd x && pforge build)`", &[]),
+        ("`pforge serve;`", &[]),
+        ("```yaml\ndescription: A pforge server\n```", &[]),
+        ("`ls target/release/pforge now`", &[]),
+        ("`cargo install pforge-cli --locked`", &[]),
+        ("```bash\ntrue # pforge quality\n```", &[]),
+        ("pforge is prose", &[]),
+    ];
+    let wrong: Vec<&str> = cases
+        .iter()
+        .filter(|(line, expected)| unknown_subcommands(line) != *expected)
+        .map(|(line, _)| *line)
+        .collect();
+    assert_eq!(wrong, Vec::<&str>::new());
 }
 
 #[test]
