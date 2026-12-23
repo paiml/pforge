@@ -32,84 +32,6 @@ pforge --version
 - ✅ Works on all platforms
 - ✅ Automatic updates with `cargo install --force`
 
-### 2. Homebrew (macOS/Linux)
-
-```bash
-# Add pforge tap
-brew tap paiml/pforge
-
-# Install pforge
-brew install pforge
-
-# Verify installation
-pforge --version
-```
-
-**Advantages**:
-- ✅ System package manager
-- ✅ Automatic updates with `brew upgrade`
-- ✅ Shell completions included
-
-### 3. Binary Download
-
-**Linux (x86_64)**:
-```bash
-curl -LO https://github.com/paiml/pforge/releases/latest/download/pforge-linux-amd64.tar.gz
-tar xzf pforge-linux-amd64.tar.gz
-sudo mv pforge /usr/local/bin/
-```
-
-**macOS (Apple Silicon)**:
-```bash
-curl -LO https://github.com/paiml/pforge/releases/latest/download/pforge-macos-arm64.tar.gz
-tar xzf pforge-macos-arm64.tar.gz
-sudo mv pforge /usr/local/bin/
-```
-
-**Windows (PowerShell)**:
-```powershell
-Invoke-WebRequest -Uri "https://github.com/paiml/pforge/releases/latest/download/pforge-windows-amd64.zip" -OutFile pforge.zip
-Expand-Archive pforge.zip
-Move-Item pforge\pforge.exe C:\Windows\System32\
-```
-
-**Verify checksum**:
-```bash
-# Download checksum
-curl -LO https://github.com/paiml/pforge/releases/latest/download/pforge-linux-amd64.tar.gz.sha256
-
-# Verify
-sha256sum -c pforge-linux-amd64.tar.gz.sha256
-```
-
-### 4. Docker
-
-**Pull image**:
-```bash
-docker pull ghcr.io/paiml/pforge:latest
-```
-
-**Run server**:
-```bash
-docker run -it --rm \
-  -v $(pwd)/pforge.yaml:/pforge.yaml \
-  ghcr.io/paiml/pforge:latest \
-  serve
-```
-
-**Docker Compose**:
-```bash
-# Clone repository
-git clone https://github.com/paiml/pforge.git
-cd pforge
-
-# Start services
-docker-compose up -d
-
-# View logs
-docker-compose logs -f
-```
-
 ### 5. From Source
 
 **Prerequisites**: Rust 1.75+, Git
@@ -131,92 +53,7 @@ sudo cp target/release/pforge /usr/local/bin/
 
 ---
 
-## Platform-Specific Instructions
-
-### Linux
-
-#### Debian/Ubuntu
-```bash
-# Install Rust (if needed)
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-
-# Install via cargo
-cargo install pforge-cli
-```
-
-#### Fedora/RHEL
-```bash
-# Install Rust
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-
-# Install pforge
-cargo install pforge-cli
-```
-
-#### Arch Linux
-```bash
-# Install from AUR (when available)
-yay -S pforge
-
-# Or via cargo
-cargo install pforge-cli
-```
-
-### macOS
-
-#### Homebrew (Recommended)
-```bash
-brew tap paiml/pforge
-brew install pforge
-```
-
-#### Cargo
-```bash
-# Install Rust (if needed)
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-
-# Install pforge
-cargo install pforge-cli
-```
-
-### Windows
-
-#### Cargo (Recommended)
-```powershell
-# Install Rust from https://rustup.rs/
-
-# Install pforge
-cargo install pforge-cli
-```
-
-#### Binary Download
-```powershell
-# Download and extract
-Invoke-WebRequest -Uri "https://github.com/paiml/pforge/releases/latest/download/pforge-windows-amd64.zip" -OutFile pforge.zip
-Expand-Archive pforge.zip
-Move-Item pforge\pforge.exe C:\Windows\System32\
-```
-
----
-
 ## Post-Installation
-
-### Shell Completions
-
-#### Bash
-```bash
-pforge completions bash > ~/.local/share/bash-completion/completions/pforge
-```
-
-#### Zsh
-```bash
-pforge completions zsh > ~/.zfunc/_pforge
-```
-
-#### Fish
-```bash
-pforge completions fish > ~/.config/fish/completions/pforge.fish
-```
 
 ### Verify Installation
 
@@ -241,19 +78,6 @@ pforge serve
 ```bash
 cargo install pforge-cli --force
 ```
-
-### Homebrew
-```bash
-brew update
-brew upgrade pforge
-```
-
-### Docker
-```bash
-docker pull ghcr.io/paiml/pforge:latest
-```
-
----
 
 ## Troubleshooting
 
@@ -302,24 +126,6 @@ cargo install pforge-cli
 ```bash
 cargo uninstall pforge-cli
 ```
-
-### Homebrew
-```bash
-brew uninstall pforge
-brew untap paiml/pforge
-```
-
-### Binary
-```bash
-sudo rm /usr/local/bin/pforge
-```
-
-### Docker
-```bash
-docker rmi ghcr.io/paiml/pforge:latest
-```
-
----
 
 ## Next Steps
 
