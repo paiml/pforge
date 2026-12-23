@@ -10,7 +10,7 @@ metadata:
 equations:
   readme_claims:
     formula: "forall r in READMES: claims(r) subset of facts(repo)"
-    domain: "r in {crates/pforge-cli/README.md, README.md}"
+    domain: "r in {crates/pforge-cli/README.md, README.md, INSTALL.md}"
     codomain: "bool"
     invariants:
       - "a `pforge <word>` in code names a variant of the CLI's Commands enum"

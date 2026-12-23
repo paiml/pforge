@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tests moved to `pforge-cli`, where cargo always builds the binary they start; before, they skipped
   silently when they did not find it, as happens with Rust 1.100.
 
+**Removed**
+
+- The Homebrew, binary download, Docker, AUR and shell completion instructions
+  in `INSTALL.md`; crates.io and source remain.
+
 **Fixed**
 
 - A program that embeds the runtime gets the signal handling of `pforge serve`
