@@ -1,0 +1,39 @@
+metadata:
+  version: 1.0.0
+  kind: pattern
+  created: '2026-12-22'
+  author: PAIML Engineering
+  description: >
+    Lifetime of the process a `cli` tool starts. The tool process does not
+    outlive an abandoned call: a timeout or the MCP client going away.
+  references:
+  - 'https://github.com/paiml/pforge/issues/18'
+  - 'crates/pforge-runtime/src/handlers/cli.rs — CliHandler::execute()'
+equations:
+  abandoned_call:
+    formula: |
+      abandoned(call) => tool process of the call not running within 5 s
+    domain: call in {timeout, stdin EOF, client killed}
+    codomain: the tool process has ended
+    invariants:
+    - A tool reads EOF on stdin, never the client's messages
+    preconditions:
+    - the server is not itself ended by a signal
+    postconditions:
+    - the tool process is gone
+proof_obligations:
+- type: invariant
+  property: abandoned calls leave no tool process
+- type: invariant
+  property: tool stdin is empty
+falsification_tests:
+- id: FALSIFY-TPL-001
+  rule: abandoned calls leave no tool process
+  prediction: the tool is gone within 5 s
+  test: cargo test -p pforge-runtime lifecycle
+  if_fails: the tool was not killed on drop, or the runtime did not drop the call
+- id: FALSIFY-TPL-002
+  rule: tool stdin is empty
+  prediction: a tool that reads stdin gets EOF
+  test: cargo test -p pforge-runtime tool_stdin_is_empty
+  if_fails: the tool inherited the server's stdin

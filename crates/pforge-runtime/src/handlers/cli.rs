@@ -73,8 +73,13 @@ impl CliHandler {
         }
 
         // Configure stdio
+        // The server's own stdin is the client's JSON-RPC stream.
+        cmd.stdin(Stdio::null());
         cmd.stdout(Stdio::piped());
         cmd.stderr(Stdio::piped());
+
+        // An abandoned call (timeout, server shutdown) must end the tool.
+        cmd.kill_on_drop(true);
 
         // Execute with timeout
         let exec_future = async {
@@ -242,3 +247,7 @@ mod tests {
         assert!(output.stdout.contains("test_value"));
     }
 }
+
+/// paiml/pforge#18: no tool process may outlive the request that started it.
+#[cfg(all(test, unix))]
+mod lifecycle_tests;
