@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `cli` tool process is now killed when its call times out or the client goes
   away (#18). A tool's stdin is now empty instead of the server's own, which
   carries the client's messages.
+  `pforge serve` also kills it on SIGINT, SIGTERM or SIGHUP.
 
 ## [0.2.2] - 2026-12-17
 

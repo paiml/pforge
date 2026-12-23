@@ -1,0 +1,139 @@
+//! paiml/pforge#18, against the shipped binary: when the server is told to
+//! stop, it and its running tool are gone within 5 seconds.
+//!
+//! Each tool reports its own pid through a file, so exactly that process is
+//! tracked. Nothing is matched by name.
+#![cfg(unix)]
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
+use tempfile::TempDir;
+
+const LIMIT: Duration = Duration::from_secs(5);
+const INIT: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"e2e","version":"1"}}}"#;
+const INITIALIZED: &str = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+
+/// A tool that is itself the long-running process.
+const DIRECT: &str = "echo $$ > pid.tmp; mv pid.tmp pid; exec sleep 41";
+
+fn project(script: &str, timeout_ms: u64) -> TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let yaml = format!(
+        "forge:\n  name: orphan-demo\n  version: 0.1.0\n  transport: stdio\n\
+         tools:\n  - type: cli\n    name: t\n    description: \"t\"\n    command: sh\n\
+         \x20   args: [\"-c\", \"{script}\"]\n    timeout_ms: {timeout_ms}\n"
+    );
+    std::fs::write(dir.path().join("pforge.yaml"), yaml).expect("write config");
+    dir
+}
+
+fn call(id: u32) -> String {
+    format!(
+        r#"{{"jsonrpc":"2.0","id":{id},"method":"tools/call","params":{{"name":"t","arguments":{{}}}}}}"#
+    )
+}
+
+/// Kills what this test started, so a failing run leaves nothing behind.
+struct Owned(Child);
+impl Drop for Owned {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn serve(dir: &Path, stdin: Stdio) -> Owned {
+    Owned(
+        Command::new(env!("CARGO_BIN_EXE_pforge"))
+            .arg("serve")
+            .current_dir(dir)
+            .stdin(stdin)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("`pforge serve` must spawn"),
+    )
+}
+
+fn reply(out: &mut BufReader<ChildStdout>) -> String {
+    let mut line = String::new();
+    out.read_line(&mut line).expect("read reply");
+    line
+}
+
+fn signal(signal: &str, pid: u32) {
+    let _ = Command::new("sh")
+        .args(["-c", &format!("kill -s {signal} {pid}")])
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// A zombie has stopped running; only its parent's `wait` is outstanding.
+fn running(pid: u32) -> bool {
+    let out = Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .expect("ps");
+    let stat = String::from_utf8_lossy(&out.stdout);
+    !stat.trim().is_empty() && !stat.trim().starts_with('Z')
+}
+
+fn tool_pid(dir: &Path) -> u32 {
+    let deadline = Instant::now() + LIMIT;
+    loop {
+        if let Ok(s) = std::fs::read_to_string(dir.join("pid")) {
+            return s.trim().parse().expect("pid");
+        }
+        assert!(Instant::now() < deadline, "tool never reported its pid");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Server exit status and tool death, both within one 5 s window.
+fn assert_all_gone(server: &mut Owned, tool: Option<u32>) -> ExitStatus {
+    let deadline = Instant::now() + LIMIT;
+    let mut status = None;
+    loop {
+        status = status.or_else(|| server.0.try_wait().expect("try_wait"));
+        let tool_alive = tool.is_some_and(running);
+        if let (Some(status), false) = (status, tool_alive) {
+            return status;
+        }
+        if Instant::now() >= deadline {
+            if let Some(pid) = tool.filter(|_| tool_alive) {
+                signal("KILL", pid);
+            }
+            panic!(
+                "after 5 s: server exited: {}, tool running: {tool_alive}",
+                status.is_some()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Initialized server with a tool call in flight; returns the tool's pid.
+fn start_call(dir: &Path) -> (Owned, u32) {
+    let mut server = serve(dir, Stdio::piped());
+    let mut out = BufReader::new(server.0.stdout.take().expect("stdout"));
+    let stdin = server.0.stdin.as_mut().expect("stdin");
+    writeln!(stdin, "{INIT}").expect("write");
+    assert!(reply(&mut out).contains("orphan-demo"));
+    writeln!(stdin, "{INITIALIZED}\n{}", call(2)).expect("write");
+    let pid = tool_pid(dir);
+    assert!(running(pid));
+    server.0.stdout = Some(out.into_inner());
+    (server, pid)
+}
+
+#[test]
+fn terminating_signals_take_the_tool_with_the_server() {
+    for name in ["INT", "TERM", "HUP"] {
+        let dir = project(DIRECT, 60_000);
+        let (mut server, pid) = start_call(dir.path());
+        signal(name, server.0.id());
+        assert_all_gone(&mut server, Some(pid));
+    }
+}
