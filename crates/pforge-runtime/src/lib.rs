@@ -74,6 +74,7 @@ pub mod recovery;
 pub mod registry;
 pub mod resource;
 pub mod server;
+mod shutdown;
 pub mod state;
 pub mod telemetry;
 pub mod timeout;
@@ -93,6 +94,7 @@ pub use recovery::{
 pub use registry::HandlerRegistry;
 pub use resource::{ResourceHandler, ResourceManager};
 pub use server::McpServer;
+pub use shutdown::run_until_stopped;
 pub use state::{MemoryStateManager, StateManager};
 // trueno-db KV persistence (Phase 6)
 #[cfg(feature = "persistence")]
