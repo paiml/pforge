@@ -1848,6 +1848,7 @@ version = "0.2.2"
 dependencies = [
  "anyhow",
  "clap",
+ "libc",
  "notify",
  "notify-debouncer-mini",
  "pforge-codegen",

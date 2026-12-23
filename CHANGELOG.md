@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   timeout, the client going away, or SIGINT, SIGTERM or SIGHUP to `pforge serve`
   now kills the tool and what it started. A tool's stdin is now empty instead of
   the server's own, which carries the client's messages.
+- `serve` and `dev` leave a signal ignored at start (`nohup`) ignored, and a stop
+  signal now ends them by that signal instead of exit code 0 (#34).
 
 ## [0.2.2] - 2026-12-17
 
