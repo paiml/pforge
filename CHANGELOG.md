@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Changed**
+
+- The nightly workflow builds one Linux x86_64 binary on self-hosted runners and
+  no longer publishes a `nightly` release.
+
 **Fixed**
 
 - A `cli` tool process is now killed when its call times out or the client goes
