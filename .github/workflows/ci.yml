@@ -21,6 +21,10 @@ jobs:
       # The pinned CI image is amd64 only, so x64 is asked for here and does not
       # depend on the default.
       runs_on: '["self-hosted","clean-room","tier2","X64"]'
+      # `ci / coverage` runs the same library tests as `ci / test`, so the separate
+      # test job is skipped and `ci / gate` takes coverage as the test verdict. A
+      # coverage run that fails, is cancelled or is skipped is red there.
+      test_via_coverage: true
     secrets: inherit
 
   # The org ruleset "Green Main — unified gate enforcement" requires a status

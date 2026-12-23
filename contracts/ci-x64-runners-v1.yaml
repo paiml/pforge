@@ -16,7 +16,7 @@ equations:
     invariants:
       - "The only hosted runner named is in the fork-head branch of gate.runs-on"
       - "Every job with its own runs-on, except gate, has exactly the four labels and the same-repo guard"
-      - "ci is the only reusable-workflow call, and feature-matrix exists"
+      - "ci is the only reusable-workflow call, it sets test_via_coverage (the coverage run is the test run), and feature-matrix exists"
       - "gate equals, as parsed YAML, the job pinned in the test: runner, timeout, empty permissions, needs, always() and both scripts"
       - "continue-on-error appears nowhere, and there are no workflow-level defaults"
 falsification_tests:

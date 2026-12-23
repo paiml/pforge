@@ -84,6 +84,11 @@ fn shared_call(bad: &mut Vec<String>, shared: &Value) {
         runs_on.as_ref().is_some_and(exactly_the_labels),
         "ci: with.runs_on is not exactly the four labels",
     );
+    check(
+        bad,
+        shared["with"]["test_via_coverage"].as_bool() == Some(true),
+        "ci: test_via_coverage is not true",
+    );
 }
 
 /// `gate` is pinned whole and `ci` is the shared call. Every other job brings
@@ -181,6 +186,11 @@ fn each_rule_fails_on_a_broken_ci_yml() {
             r#"runs_on: '["self-hosted","clean-room","tier2","X64"]'"#,
             r#"runs_on: '["self-hosted","clean-room","tier2","X64","ARM64"]'"#,
             "ci: with.runs_on is not exactly",
+        ),
+        (
+            "      test_via_coverage: true\n",
+            "",
+            "ci: test_via_coverage is not true",
         ),
         // Jobs with their own runner.
         (
