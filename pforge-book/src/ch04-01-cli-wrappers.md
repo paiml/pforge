@@ -374,41 +374,16 @@ tools:
       API_URL: https://api.example.com
 ```
 
-### Dynamic Environment Variables
+### What a Client Can Send
 
-CLI handlers accept env vars at runtime:
+A client cannot set environment variables: a call with a non-empty `env` is
+refused. Set them in the configuration (`env:` above) or, in Rust, on the
+`CliInput` you build. In a pipeline step, `env` must be literal; one a variable
+is filled into is refused.
 
-```yaml
-tools:
-  - type: cli
-    name: aws_cli
-    command: aws
-    args: ["s3", "ls"]
-    env:
-      AWS_REGION: us-east-1
-    params:
-      bucket:
-        type: string
-        required: true
-```
-
-**Runtime override**:
-```json
-{
-  "tool": "aws_cli",
-  "params": {
-    "bucket": "my-bucket",
-    "env": {
-      "AWS_REGION": "eu-west-1"  // Overrides static value
-    }
-  }
-}
-```
-
-**Merge strategy**:
-1. Start with system environment
-2. Apply static YAML env vars
-3. Apply runtime input env vars (highest priority)
+A client can still add arguments to any command tool (`args`), and they are not
+checked. Do not choose a command whose options can start other programs;
+`find`, for one, does it with `-exec`.
 
 ## Exit Code Handling
 

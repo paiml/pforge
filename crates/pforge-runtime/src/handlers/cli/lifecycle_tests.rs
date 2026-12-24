@@ -36,6 +36,30 @@ fn read_pid(dir: &Path) -> u32 {
 }
 
 /// A zombie has stopped running; only its parent's `wait` is outstanding.
+/// Reads `/proc`, so that the tests need no `ps`. Anything unexpected panics:
+/// a broken helper must not let a test pass.
+#[cfg(target_os = "linux")]
+fn running(pid: u32) -> bool {
+    /// "No such process": it ended between the open and the read.
+    const ESRCH: i32 = 3;
+    let path = format!("/proc/{pid}/stat");
+    let stat = match std::fs::read(&path) {
+        Ok(stat) => String::from_utf8_lossy(&stat).into_owned(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return false,
+        Err(e) if e.raw_os_error() == Some(ESRCH) => return false,
+        Err(e) => panic!("{path}: {e}"),
+    };
+    // The name before the state may itself hold spaces and brackets.
+    let after_name = stat.rsplit_once(')').map(|(_, rest)| rest);
+    match after_name.and_then(|rest| rest.split_whitespace().next()) {
+        Some("Z" | "X") => false,
+        Some(state) if state.len() == 1 => true,
+        _ => panic!("{path}: no state in {stat:?}"),
+    }
+}
+
+/// A zombie has stopped running; only its parent's `wait` is outstanding.
+#[cfg(not(target_os = "linux"))]
 fn running(pid: u32) -> bool {
     let out = Sync::new("ps")
         .args(["-o", "stat=", "-p", &pid.to_string()])
@@ -60,6 +84,18 @@ fn assert_gone(pid: u32) {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+#[test]
+fn running_is_false_for_a_child_not_yet_waited_for() {
+    assert!(running(std::process::id()));
+    let mut child = Sync::new("sh")
+        .args(["-c", "exit 0"])
+        .spawn()
+        .expect("spawn");
+    // Exited, and still in the process table until the `wait` below.
+    assert_gone(child.id());
+    assert!(child.wait().expect("wait").success());
 }
 
 async fn timed_out(script: &str) {

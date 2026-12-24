@@ -51,21 +51,6 @@ tools:
         description: "Path to file"
 
   - type: cli
-    name: search_files
-    description: "Search for files by name pattern"
-    command: find
-    args: []
-    params:
-      directory:
-        type: string
-        required: false
-        default: "."
-      pattern:
-        type: string
-        required: true
-        description: "File name pattern (e.g., '*.rs')"
-
-  - type: cli
     name: count_lines
     description: "Count lines in a file"
     command: wc
@@ -135,12 +120,11 @@ CLI handlers use a standard schema:
 
 ```rust
 {
-  "args": ["additional", "arguments"],  // Optional
-  "env": {                              // Optional
-    "CUSTOM_VAR": "value"
-  }
+  "args": ["additional", "arguments"]  // Optional, appended unchecked
 }
 ```
+
+A client cannot send `env`; set it in the configuration.
 
 ### Output
 

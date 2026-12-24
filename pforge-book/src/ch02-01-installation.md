@@ -30,12 +30,12 @@ Expected output:
 
 ```
     Updating crates.io index
-  Downloaded pforge-cli v0.1.0
+  Downloaded pforge-cli v0.2.3
   Downloaded 1 crate (45.2 KB) in 0.89s
-   Compiling pforge-cli v0.1.0
+   Compiling pforge-cli v0.2.3
     Finished release [optimized] target(s) in 1m 23s
   Installing ~/.cargo/bin/pforge
-   Installed package `pforge-cli v0.1.0` (executable `pforge`)
+   Installed package `pforge-cli v0.2.3` (executable `pforge`)
 ```
 
 Installation typically takes 1-2 minutes depending on your connection speed and CPU.
@@ -74,7 +74,7 @@ pforge --version
 Expected output:
 
 ```
-pforge 0.1.0
+pforge 0.2.3
 ```
 
 Try the help command:
@@ -86,7 +86,7 @@ pforge --help
 You should see:
 
 ```
-pforge 0.1.0
+pforge 0.2.3
 A declarative framework for building MCP servers
 
 USAGE:

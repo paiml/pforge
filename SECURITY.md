@@ -1,7 +1,7 @@
 # pforge Security Policy
 
 **Last Updated:** 2025-10-03
-**Version:** 0.1.0
+**Version:** 0.2.3
 **Status:** Production-Ready Security Posture
 
 ---
@@ -195,13 +195,17 @@ Published via:
 ### 2. CLI Handler Security
 
 **Command Injection Prevention:**
-- All CLI commands validated and sanitized
-- No shell expansion of user input
-- Use safe subprocess execution (tokio::process)
+- pforge runs the configured command directly (tokio::process), with no shell
+  of its own
+- A client's call cannot set environment variables; `env` comes from the
+  configuration, or from a `CliInput` that Rust code builds
+- A client's `args` are appended to the command's arguments **unchecked**:
+  pforge does not validate or sanitize them
 
 **Recommendations:**
-- Whitelist allowed commands
-- Validate all arguments
+- Do not choose a command whose options can start other programs (`find`, for one,
+  does it with `-exec`)
+- Where arguments must be checked, write a native handler
 - Run with minimal privileges
 
 ### 3. HTTP Handler Security

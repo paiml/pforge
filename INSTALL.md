@@ -344,4 +344,4 @@ After installation:
 ---
 
 **Last Updated**: 2025-10-03
-**pforge Version**: 0.1.0
+**pforge Version**: 0.2.3
