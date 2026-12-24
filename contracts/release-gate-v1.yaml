@@ -3,7 +3,7 @@ metadata:
   created: "2026-12-24"
   author: pforge
   description: >-
-    scripts/release.sh can say whether the required check `gate` is green,
+    scripts/release.sh tags only a commit whose required check `gate` is green,
     because a release must come from a commit whose CI is green.
   references:
     - "scripts/release.sh"
@@ -16,9 +16,29 @@ equations:
     invariants:
       - "Red, pending, missing and unreadable are refusals"
       - "A run of another app neither passes nor fails a commit"
+  tag:
+    formula: "tag vX.Y.Z is made on HEAD only if the tree is clean, HEAD = fetched origin/main, the workspace version is X.Y.Z and green(HEAD)"
+    domain: "release versions X.Y.Z"
+    codomain: "a local annotated tag, or a refusal"
+    invariants:
+      - "An existing tag is never moved: on HEAD it exits 0, elsewhere it refuses"
+  prepare:
+    formula: "release.sh X.Y.Z bumps, tests and commits; it makes no tag, a failing clippy stops it before the commit, and on main it asks first"
+    domain: "a clean tree"
+    codomain: "one commit for a pull request"
 falsification_tests:
   - id: FALSIFY-RELGATE-001
     rule: "green"
     prediction: "check exits 0 for the green answer only"
     test: "cargo test -p pforge-integration-tests --lib"
     if_fails: "a release can come from a commit whose CI is not green"
+  - id: FALSIFY-RELGATE-002
+    rule: "tag"
+    prediction: "no tag is made on a red commit, off origin/main, or with another version"
+    test: "cargo test -p pforge-integration-tests --lib"
+    if_fails: "a tag can name a commit that was never green"
+  - id: FALSIFY-RELGATE-003
+    rule: "prepare"
+    prediction: "a failing clippy leaves HEAD as it was; a good run commits and makes no tag"
+    test: "cargo test -p pforge-integration-tests --lib"
+    if_fails: "a tag is made on a commit that CI has never seen"
