@@ -4,6 +4,7 @@
 # Usage:
 #   ./scripts/release.sh X.Y.Z          bump, test, commit (open a pull request)
 #   ./scripts/release.sh tag X.Y.Z      tag origin/main once its gate is green
+#   ./scripts/release.sh publish X.Y.Z  publish the tagged commit to crates.io
 #   ./scripts/release.sh check <sha>    is `gate` green on this commit?
 
 set -e
@@ -47,12 +48,34 @@ tag_release() {
         echo "tag v$1 created"
     fi
     echo "Run a clean-room build of the tagged commit before publishing."
-    echo "Then push the tag: git push origin v$1"
+    echo "Then: git push origin v$1 && ./scripts/release.sh publish $1"
+}
+
+# Dependency order. pforge-integration-tests and the examples are publish = false.
+# pforge-bridge is left out, as in publish-mcp.yml: publishing it is its own decision.
+# The token comes from the credentials file of cargo only, the versions from Cargo.lock.
+publish_release() {
+    local head pkg code
+    require_release "$1"
+    head=$(git rev-parse HEAD)
+    [ "$(git rev-parse -q --verify "refs/tags/v$1^{commit}")" = "$head" ] || refuse "HEAD is not the commit of tag v$1"
+    check_gate "$head"
+    for pkg in pforge-config pforge-macro pforge-runtime pforge-codegen pforge-cli; do
+        code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -A pforge-release \
+            "https://crates.io/api/v1/crates/$pkg/$1") || code=000
+        case "$code" in
+            200) echo "skip $pkg $1 (already on crates.io)" ;;
+            404) env -u CARGO_REGISTRY_TOKEN cargo publish --locked -p "$pkg" ||
+                refuse "cargo publish -p $pkg failed, stopping" ;;
+            *) refuse "crates.io lookup of $pkg $1 failed (HTTP $code), stopping" ;;
+        esac
+    done
 }
 
 case "$1" in
     check) check_gate "$2"; exit 0 ;;
     tag) tag_release "$2"; exit 0 ;;
+    publish) publish_release "$2"; exit 0 ;;
 esac
 
 # Colors for output

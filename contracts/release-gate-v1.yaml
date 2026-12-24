@@ -3,7 +3,7 @@ metadata:
   created: "2026-12-24"
   author: pforge
   description: >-
-    scripts/release.sh tags only a commit whose required check `gate` is green,
+    scripts/release.sh tags and publishes only a commit whose required check `gate` is green,
     because a release must come from a commit whose CI is green.
   references:
     - "scripts/release.sh"
@@ -26,6 +26,16 @@ equations:
     formula: "release.sh X.Y.Z bumps, tests and commits; it makes no tag, a failing clippy stops it before the commit, and on main it asks first"
     domain: "a clean tree"
     codomain: "one commit for a pull request"
+  publish:
+    formula: "crates are published only if the tree is clean, the workspace version is X.Y.Z, HEAD is the commit of tag vX.Y.Z and green(HEAD)"
+    domain: "config, macro, runtime, codegen, cli"
+    codomain: "cargo publish in that order, or a refusal"
+    invariants:
+      - "A version already on crates.io is skipped"
+      - "A lookup that answers neither 200 nor 404, or not at all, is a refusal"
+      - "pforge-bridge is not published"
+      - "Every publish has --locked, never --allow-dirty, and no CARGO_REGISTRY_TOKEN from the environment"
+      - "The first failure stops the run"
 falsification_tests:
   - id: FALSIFY-RELGATE-001
     rule: "green"
@@ -42,3 +52,8 @@ falsification_tests:
     prediction: "a failing clippy leaves HEAD as it was; a good run commits and makes no tag"
     test: "cargo test -p pforge-integration-tests --lib"
     if_fails: "a tag is made on a commit that CI has never seen"
+  - id: FALSIFY-RELGATE-004
+    rule: "publish"
+    prediction: "no cargo publish without a green tagged HEAD or a clear lookup; order, skip and stop hold; no bridge"
+    test: "cargo test -p pforge-integration-tests --lib"
+    if_fails: "crates can be published from a commit that was never green"
