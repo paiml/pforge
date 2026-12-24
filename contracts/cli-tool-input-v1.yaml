@@ -1,0 +1,32 @@
+metadata:
+  version: 1.0.0
+  kind: pattern
+  created: '2026-12-23'
+  author: PAIML Engineering
+  description: >
+    What input parsed for a `cli` tool may carry. A client chooses no
+    environment variables; the author of the configuration does, and Rust code on a `CliInput` it builds.
+    It says nothing about `args`, which a client can still add.
+  references:
+  - 'crates/pforge-runtime/src/handlers/cli.rs — CliInput'
+  - 'crates/pforge-runtime/src/handlers/pipeline.rs — PipelineHandler::execute()'
+equations:
+  client_env:
+    formula: |
+      parsed(input) and input.env != {} and input.env != author_step_env
+        => refused and no process started
+    domain: JSON parsed into CliInput
+    codomain: error or a run of the tool
+    invariants:
+    - The input schema of a cli tool has no env
+    - An env set in the configuration or on a Rust value reaches the program
+    - A pipeline step's env is accepted only as written, with nothing filled in
+proof_obligations:
+- type: invariant
+  property: parsed input brings no environment
+falsification_tests:
+- id: FALSIFY-CTI-001
+  rule: parsed input brings no environment
+  prediction: a call or a filled step with env errs and starts nothing
+  test: cargo test -p pforge-runtime client_env_tests
+  if_fails: the client's environment reached a command tool

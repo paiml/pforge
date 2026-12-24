@@ -1,3 +1,4 @@
+use crate::handlers::cli::AUTHOR_ENV;
 use crate::{HandlerRegistry, Result};
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
@@ -70,11 +71,15 @@ impl PipelineHandler {
                 serde_json::json!({})
             };
 
+            // A command tool takes the step's `env` only as the author wrote
+            // it: not once a variable has been filled into it.
+            let own_env = step.input.as_ref().and_then(|t| t.get("env"));
+            let own_env = own_env.and_then(|env| FxHashMap::deserialize(env).ok());
+            let payload = serde_json::to_vec(&step_input)?;
+            let call = registry.dispatch(&step.tool, &payload);
+
             // Execute step
-            let step_result = match registry
-                .dispatch(&step.tool, &serde_json::to_vec(&step_input)?)
-                .await
-            {
+            let step_result = match AUTHOR_ENV.scope(own_env.unwrap_or_default(), call).await {
                 Ok(output) => {
                     let output_value: serde_json::Value = serde_json::from_slice(&output)?;
 
