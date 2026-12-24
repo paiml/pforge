@@ -1,0 +1,23 @@
+metadata:
+  version: "1.0.0"
+  created: "2026-12-23"
+  author: "pforge maintainers"
+  description: "The READMEs say only what the code backs up."
+  references:
+    - "https://github.com/paiml/pforge/issues/24"
+  kind: pattern
+
+equations:
+  readme_claims:
+    formula: "forall r in READMES: claims(r) subset of facts(repo)"
+    domain: "r in {crates/pforge-cli/README.md}"
+    codomain: "bool"
+    invariants:
+      - "a `pforge <word>` in code names a variant of the CLI's Commands enum"
+
+falsification_tests:
+  - id: FALSIFY-README-001
+    rule: "no unknown subcommand"
+    prediction: "naming `pforge test` in the CLI README fails the test"
+    test: "cargo test -p pforge-integration-tests --lib readme"
+    if_fails: "a README names a command that does not exist"
