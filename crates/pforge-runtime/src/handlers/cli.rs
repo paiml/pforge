@@ -1,7 +1,7 @@
 use crate::{Error, Result};
 use rustc_hash::FxHashMap;
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{de::Error as _, Deserialize, Deserializer, Serialize};
 use std::process::Stdio;
 use tokio::process::Command;
 use tokio::time::{timeout, Duration};
@@ -20,8 +20,29 @@ pub struct CliHandler {
 pub struct CliInput {
     #[serde(default)]
     pub args: Vec<String>,
-    #[serde(default)]
+    /// For Rust callers. Parsed input (a client's call) may not fill it.
+    #[serde(default, deserialize_with = "authors_env_only")]
+    #[schemars(skip)]
     pub env: FxHashMap<String, String>,
+}
+
+tokio::task_local! {
+    /// The `env` its author wrote into the pipeline step being dispatched.
+    pub(crate) static AUTHOR_ENV: FxHashMap<String, String>;
+}
+
+/// Accepts an empty `env`, or exactly the one in [`AUTHOR_ENV`].
+fn authors_env_only<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<FxHashMap<String, String>, D::Error> {
+    let env = FxHashMap::<String, String>::deserialize(deserializer)?;
+    if env.is_empty() || AUTHOR_ENV.try_with(|own| *own == env).unwrap_or(false) {
+        return Ok(env);
+    }
+    Err(D::Error::custom(
+        "command tools do not take environment variables from the client; \
+         set `env` in the server's configuration",
+    ))
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -280,3 +301,6 @@ mod tests {
 /// paiml/pforge#18: no tool process may outlive the request that started it.
 #[cfg(all(test, unix))]
 mod lifecycle_tests;
+
+#[cfg(all(test, unix))]
+mod client_env_tests;
