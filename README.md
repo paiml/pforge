@@ -138,7 +138,7 @@ console.log(result.data);
 
 ## Project Status
 
-**Version:** 0.1.2
+**Version:** 0.2.3
 
 **Published crates:**
 - `pforge-config` - Configuration parsing

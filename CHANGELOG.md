@@ -7,12 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-25
+
 **Changed**
 
 - The nightly workflow builds one Linux x86_64 binary on self-hosted runners and
   no longer publishes a `nightly` release.
 - The fuzzing workflow runs on self-hosted x86_64 runners and keeps its nightly
   toolchain in the job folder.
+- Command tools no longer take environment variables from the client. A call
+  with a non-empty `env` is an error, and `tools/list` no longer offers it. The
+  `env` in the configuration and on a `CliInput` built in Rust works as before;
+  every `CliInput` parsed from JSON counts as a client's call. A pipeline step's
+  `env` must be literal: one a variable is filled into is refused.
+- Update `pmcp` to 2.27.2.
 
 **Removed**
 
@@ -225,7 +233,8 @@ is 0.2.0 and not 0.1.5.
 - Zero SATD comments
 - A+ PMAT grade
 
-[Unreleased]: https://github.com/paiml/pforge/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/paiml/pforge/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/paiml/pforge/compare/v0.2.2...v0.2.3
 [0.1.2]: https://github.com/paiml/pforge/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/paiml/pforge/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/paiml/pforge/releases/tag/v0.1.0

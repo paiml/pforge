@@ -1015,7 +1015,7 @@ dependencies = [
 
 [[package]]
 name = "pforge-config"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "rustc-hash",
  "serde",
@@ -1027,7 +1027,7 @@ dependencies = [
 
 [[package]]
 name = "pforge-runtime"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "async-trait",
  "dashmap",
