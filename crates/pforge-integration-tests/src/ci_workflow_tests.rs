@@ -341,8 +341,9 @@ fn each_rule_fails_on_a_broken_ci_yml() {
 }
 
 const NIGHTLY: &str = include_str!("../../../.github/workflows/nightly.yml");
+const FUZZ: &str = include_str!("../../../.github/workflows/fuzz.yml");
 /// Workflows that a timer or a person starts, never a pull request.
-const SCHEDULED: [(&str, &str); 1] = [("nightly.yml", NIGHTLY)];
+const SCHEDULED: [(&str, &str); 2] = [("nightly.yml", NIGHTLY), ("fuzz.yml", FUZZ)];
 const THIS_REPO: &str = "github.repository == 'paiml/pforge'";
 
 fn scheduled_violations(yaml: &str) -> Vec<String> {
@@ -369,6 +370,11 @@ fn scheduled_violations(yaml: &str) -> Vec<String> {
         check(&mut bad, job["permissions"].is_null(), "job permissions");
     }
     check(&mut bad, !names_hosted(&doc), "a hosted runner is named");
+    let text = serde_yaml::to_string(&doc).expect("YAML"); // comments dropped
+    let shared_home = ["sudo ", "rust-toolchain@"]
+        .iter()
+        .any(|s| text.contains(s));
+    check(&mut bad, !shared_home, "changes the runner");
     bad
 }
 

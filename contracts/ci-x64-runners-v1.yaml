@@ -29,7 +29,7 @@ falsification_tests:
     test: "cargo test -p pforge-integration-tests --lib"
     if_fails: "ci.yml can schedule a job on an ARM or hosted runner, or run fork code"
   - id: FALSIFY-CIRUN-002
-    rule: "scheduled workflows: the four labels, a timeout, this repository only, contents read"
-    prediction: "nightly.yml has no violation; another label set, trigger or permission, or a missing timeout or guard gives one"
+    rule: "scheduled workflows: the four labels, a timeout, this repository only, contents read, no sudo or toolchain action"
+    prediction: "nightly.yml and fuzz.yml have no violation; another label set, trigger or permission, a missing timeout or guard, sudo or a toolchain action gives one"
     test: "cargo test -p pforge-integration-tests --lib"
     if_fails: "a scheduled workflow can run on a hosted or ARM runner, in a fork, or publish"

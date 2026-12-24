@@ -11,26 +11,33 @@ on:
         required: false
         default: '300'
 
+permissions:
+  contents: read
+
 env:
   RUST_BACKTRACE: 1
 
 jobs:
   fuzz:
     name: Fuzz Testing
-    runs-on: ubuntu-latest
+    if: github.repository == 'paiml/pforge'
+    runs-on: [self-hosted, clean-room, tier2, X64]
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust nightly
-        uses: dtolnay/rust-toolchain@nightly
-
-      - name: Install build dependencies
+      # Fleet runners share one $HOME, so the nightly toolchain, cargo-fuzz and
+      # the target dir live in this job's own folder. No sudo on the runners.
+      - name: Install Rust nightly and cargo-fuzz
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libstdc++-11-dev build-essential
-
-      - name: Install cargo-fuzz
-        run: cargo install cargo-fuzz
+          {
+            echo "RUSTUP_HOME=$RUNNER_TEMP/rustup"
+            echo "CARGO_HOME=$RUNNER_TEMP/cargo"
+            echo "CARGO_TARGET_DIR=$RUNNER_TEMP/fuzz-target"
+          } >> "$GITHUB_ENV"
+          export RUSTUP_HOME="$RUNNER_TEMP/rustup" CARGO_HOME="$RUNNER_TEMP/cargo"
+          rustup toolchain install nightly --profile minimal --no-self-update
+          cargo +nightly install cargo-fuzz --locked
 
       - name: Cache fuzz corpus
         uses: actions/cache@v4
@@ -63,7 +70,6 @@ jobs:
             cargo +nightly fuzz build "$t"
             echo "::endgroup::"
           done
-          echo "$targets" > /tmp/fuzz-targets.txt
 
       - name: Run fuzz_config_parser
         run: |
