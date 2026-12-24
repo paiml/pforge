@@ -1015,7 +1015,7 @@ dependencies = [
 
 [[package]]
 name = "pforge-config"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "rustc-hash",
  "serde",
@@ -1027,7 +1027,7 @@ dependencies = [
 
 [[package]]
 name = "pforge-runtime"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "dashmap",
@@ -1064,9 +1064,9 @@ checksum = "7edddbd0b52d732b21ad9a5fab5c704c14cd949e5e9a1ec5929a24fded1b904c"
 
 [[package]]
 name = "pmcp"
-version = "2.18.0"
+version = "2.27.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec1c2351e93d05616ad7f522a85af31512ffd992c8b9457e11962de821e1969b"
+checksum = "9a7445af69e038c88439af4ade1998b618de8fc48bd407a58d15a4178294263b"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1109,9 +1109,9 @@ dependencies = [
 
 [[package]]
 name = "pmcp-widget-utils"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "634bc0497b4b363d182f278e4a51cf8666a4427f9c2dd7f9dcabee53b4455b7c"
+checksum = "d315a69c9e2b00ba4be58a04ce88fff377f877e7172703cc464ab22dd310b064"
 
 [[package]]
 name = "potential_utf"
