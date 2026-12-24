@@ -5,7 +5,11 @@
 //! tracked. Nothing is matched by name.
 #![cfg(unix)]
 
+use libc::{SIGHUP, SIGINT, SIGTERM};
 use std::io::{BufRead, BufReader, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::symlink;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
@@ -46,19 +50,44 @@ impl Drop for Owned {
 }
 
 fn serve(dir: &Path, stdin: Stdio) -> Owned {
-    Owned(
-        Command::new(env!("CARGO_BIN_EXE_pforge"))
-            .arg("serve")
-            .current_dir(dir)
-            .stdin(stdin)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("`pforge serve` must spawn"),
-    )
+    spawn(dir, &["serve"], stdin, None)
+}
+
+/// The server starts with INT, TERM and HUP at their defaults, except `ignored`,
+/// however this test run was started (`nohup`, a background job).
+fn spawn(dir: &Path, args: &[&str], stdin: Stdio, ignored: Option<i32>) -> Owned {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pforge"));
+    command.args(args).current_dir(dir).stdin(stdin);
+    command.stdout(Stdio::piped()).stderr(Stdio::null());
+    // SAFETY: between fork and exec this only calls `signal`, which is
+    // async-signal-safe.
+    unsafe {
+        command.pre_exec(move || {
+            for number in [SIGINT, SIGTERM, SIGHUP] {
+                let ignore = ignored == Some(number);
+                libc::signal(number, if ignore { libc::SIG_IGN } else { libc::SIG_DFL });
+            }
+            Ok(())
+        });
+    }
+    Owned(command.spawn().expect("pforge must spawn"))
 }
 
 fn reply(out: &mut BufReader<ChildStdout>) -> String {
+    if out.buffer().is_empty() {
+        let fd = out.get_ref().as_raw_fd();
+        let mut ready = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one valid `pollfd`, and the count says one.
+        assert_eq!(
+            unsafe { libc::poll(&mut ready, 1, 5000) },
+            1,
+            "no reply in 5 s"
+        );
+    }
     let mut line = String::new();
     out.read_line(&mut line).expect("read reply");
     line
@@ -117,7 +146,11 @@ fn assert_all_gone(server: &mut Owned, tool: Option<u32>) -> ExitStatus {
 
 /// Initialized server with a tool call in flight; returns the tool's pid.
 fn start_call(dir: &Path) -> (Owned, u32) {
-    let mut server = serve(dir, Stdio::piped());
+    start_call_in(dir, &["serve"], None)
+}
+
+fn start_call_in(dir: &Path, args: &[&str], ignored: Option<i32>) -> (Owned, u32) {
+    let mut server = spawn(dir, args, Stdio::piped(), ignored);
     let mut out = BufReader::new(server.0.stdout.take().expect("stdout"));
     let stdin = server.0.stdin.as_mut().expect("stdin");
     writeln!(stdin, "{INIT}").expect("write");
@@ -200,12 +233,68 @@ fn timed_out_tool_is_gone_while_server_lives() {
 /// group no longer reaches it: the server has to pass the shutdown on.
 #[test]
 fn terminating_signals_take_the_tool_with_the_server() {
-    for name in ["INT", "TERM", "HUP"] {
+    for (name, number) in [("INT", SIGINT), ("TERM", SIGTERM), ("HUP", SIGHUP)] {
         let dir = project(GRANDCHILD, 60_000);
         let (mut server, pid) = start_call(dir.path());
         signal(name, server.0.id());
-        assert_all_gone(&mut server, Some(pid));
+        let status = assert_all_gone(&mut server, Some(pid));
+        assert_eq!(status.signal(), Some(number), "SIG{name}: {status}");
     }
+}
+
+/// `dev` watches the config's directory and reloads when a file in it is
+/// opened, so it gets a link from a directory in which nothing ever is.
+const DEV: [&str; 3] = ["dev", "--config", "link/pforge.yaml"];
+
+fn dev_project(script: &str) -> TempDir {
+    let dir = project(script, 60_000);
+    std::fs::create_dir(dir.path().join("link")).expect("mkdir");
+    symlink("../pforge.yaml", dir.path().join(DEV[2])).expect("symlink");
+    dir
+}
+
+#[test]
+fn dev_ends_by_a_terminating_signal() {
+    let dir = dev_project(GRANDCHILD);
+    let (mut server, pid) = start_call_in(dir.path(), &DEV, None);
+    signal("TERM", server.0.id());
+    let status = assert_all_gone(&mut server, Some(pid));
+    assert_eq!(status.signal(), Some(SIGTERM), "{status}");
+}
+
+/// Reports its pid, then waits (20 s at most) for the file `go`.
+const WAITING: &str = "echo $$ > pid.tmp; mv pid.tmp pid; \
+                       for i in $(seq 200); do [ -e go ] && break; sleep 0.1; done";
+
+fn assert_stays_ignored(dir: &TempDir, args: &[&str], name: &str, number: i32) {
+    let (mut server, pid) = start_call_in(dir.path(), args, Some(number));
+    signal(name, server.0.id());
+    // Time to act on the signal, were the server going to.
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(running(pid), "SIG{name} ended the tool");
+    std::fs::write(dir.path().join("go"), "").expect("go");
+    writeln!(server.0.stdin.as_mut().expect("stdin"), "{}", call(3)).expect("write");
+    let mut out = BufReader::new(server.0.stdout.take().expect("stdout"));
+    for id in [2, 3] {
+        let line = reply(&mut out);
+        assert!(line.contains(&format!("\"id\":{id}")), "got: {line}");
+        assert!(line.contains("exit_code"), "got: {line}");
+    }
+}
+
+#[test]
+fn ignored_hup_signal_leaves_server_and_tool_alive() {
+    assert_stays_ignored(&project(WAITING, 60_000), &["serve"], "HUP", SIGHUP);
+}
+
+#[test]
+fn ignored_int_signal_leaves_server_and_tool_alive() {
+    assert_stays_ignored(&project(WAITING, 60_000), &["serve"], "INT", SIGINT);
+}
+
+#[test]
+fn dev_leaves_an_ignored_signal_ignored() {
+    assert_stays_ignored(&dev_project(WAITING), &DEV, "HUP", SIGHUP);
 }
 
 #[test]
