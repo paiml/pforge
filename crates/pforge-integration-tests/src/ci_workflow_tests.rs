@@ -323,3 +323,78 @@ fn each_rule_fails_on_a_broken_ci_yml() {
     }
     assert_eq!(missed, Vec::<String>::new());
 }
+
+const NIGHTLY: &str = include_str!("../../../.github/workflows/nightly.yml");
+/// Workflows that a timer or a person starts, never a pull request.
+const SCHEDULED: [(&str, &str); 1] = [("nightly.yml", NIGHTLY)];
+const THIS_REPO: &str = "github.repository == 'paiml/pforge'";
+
+fn scheduled_violations(yaml: &str) -> Vec<String> {
+    let doc: Value = serde_yaml::from_str(yaml).expect("the workflow is YAML");
+    let mut bad = Vec::new();
+    let read_only = doc["permissions"]
+        .as_mapping()
+        .is_some_and(|p| p.len() == 1 && doc["permissions"]["contents"].as_str() == Some("read"));
+    check(&mut bad, read_only, "permissions are not contents: read");
+    let timer_or_hand = doc["on"].as_mapping().is_some_and(|on| {
+        on.keys()
+            .all(|k| matches!(k.as_str(), Some("schedule" | "workflow_dispatch")))
+    });
+    check(&mut bad, timer_or_hand, "another trigger");
+    for (_, job) in doc["jobs"].as_mapping().expect("jobs") {
+        let labels = exactly_the_labels(&job["runs-on"]);
+        check(&mut bad, labels, "runs-on is not exactly the four labels");
+        check(&mut bad, job["timeout-minutes"].is_u64(), "no timeout");
+        check(
+            &mut bad,
+            job["if"].as_str() == Some(THIS_REPO),
+            "no fork guard",
+        );
+        check(&mut bad, job["permissions"].is_null(), "job permissions");
+    }
+    check(&mut bad, !names_hosted(&doc), "a hosted runner is named");
+    bad
+}
+
+#[test]
+fn scheduled_workflows_run_on_self_hosted_x64() {
+    for (name, yaml) in SCHEDULED {
+        assert_eq!(scheduled_violations(yaml), Vec::<String>::new(), "{name}");
+    }
+}
+
+#[test]
+fn each_scheduled_rule_fails_on_a_broken_workflow() {
+    let cases = [
+        ("contents: read", "contents: write", "permissions are not"),
+        ("  workflow_dispatch:", "  pull_request:", "another trigger"),
+        (", X64]", ", X64, ARM64]", "exactly the four labels"),
+        ("    timeout-minutes: 45\n", "", "no timeout"),
+        (
+            "    if: github.repository",
+            "    x-if: github.repository",
+            "no fork guard",
+        ),
+        (
+            "    steps:",
+            "    permissions: write-all\n    steps:",
+            "job permissions",
+        ),
+        (
+            "actions/checkout@v5",
+            "o/ubuntu-latest@v5",
+            "a hosted runner",
+        ),
+    ];
+    for (from, to, message) in cases {
+        assert!(
+            NIGHTLY.contains(from),
+            "nightly.yml no longer holds {from:?}"
+        );
+        let found = scheduled_violations(&NIGHTLY.replacen(from, to, 1));
+        assert!(
+            found.iter().any(|v| v.contains(message)),
+            "{to:?}: {found:?}"
+        );
+    }
+}
