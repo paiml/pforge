@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use pforge_config::parse_config;
 use pforge_runtime::McpServer;
+use std::future::Future;
 use std::path::Path;
 
 pub async fn execute(config_path: &str) -> Result<()> {
@@ -30,4 +31,37 @@ pub async fn execute(config_path: &str) -> Result<()> {
     server.run().await.context("Server error")?;
 
     Ok(())
+}
+
+/// Run `work` until it finishes or the server is told to stop.
+///
+/// A signal sent to the server alone does not reach its tools. Returning lets
+/// the runtime drop the running call, which kills the tool.
+pub async fn until_signalled(work: impl Future<Output = Result<()>>) -> Result<()> {
+    tokio::select! {
+        // Handlers are installed before `work` can start a tool.
+        biased;
+        stopped = shutdown_signal() => stopped.context("Failed to listen for signals"),
+        result = work => result,
+    }
+}
+
+#[cfg(unix)]
+async fn shutdown_signal() -> std::io::Result<()> {
+    use tokio::signal::unix::{signal, SignalKind};
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut hangup = signal(SignalKind::hangup())?;
+    tokio::select! {
+        _ = interrupt.recv() => {}
+        _ = terminate.recv() => {}
+        _ = hangup.recv() => {}
+    }
+    Ok(())
+}
+
+/// No process groups here, so the platform's default handling is unchanged.
+#[cfg(not(unix))]
+async fn shutdown_signal() -> std::io::Result<()> {
+    std::future::pending().await
 }
