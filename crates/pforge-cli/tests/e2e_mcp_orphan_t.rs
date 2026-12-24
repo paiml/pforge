@@ -1,5 +1,5 @@
-//! paiml/pforge#18, against the shipped binary: when the server is told to
-//! stop, it and its running tool are gone within 5 seconds.
+//! paiml/pforge#18, against the shipped binary: when the MCP client goes away,
+//! the server and every tool process it started are gone within 5 seconds.
 //!
 //! Each tool reports its own pid through a file, so exactly that process is
 //! tracked. Nothing is matched by name.
@@ -15,8 +15,9 @@ const LIMIT: Duration = Duration::from_secs(5);
 const INIT: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"e2e","version":"1"}}}"#;
 const INITIALIZED: &str = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
 
-/// A tool that is itself the long-running process.
+/// A tool that is itself the long-running process, and one that starts another.
 const DIRECT: &str = "echo $$ > pid.tmp; mv pid.tmp pid; exec sleep 41";
+const GRANDCHILD: &str = "sleep 41 & echo $! > pid.tmp; mv pid.tmp pid; wait";
 
 fn project(script: &str, timeout_ms: u64) -> TempDir {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -129,11 +130,101 @@ fn start_call(dir: &Path) -> (Owned, u32) {
 }
 
 #[test]
+fn stdin_eof_while_idle_exits_cleanly() {
+    let dir = project(DIRECT, 60_000);
+    let mut server = serve(dir.path(), Stdio::piped());
+    let mut out = BufReader::new(server.0.stdout.take().expect("stdout"));
+    writeln!(server.0.stdin.as_mut().expect("stdin"), "{INIT}").expect("write");
+    assert!(reply(&mut out).contains("orphan-demo"));
+    drop(server.0.stdin.take());
+    assert_eq!(assert_all_gone(&mut server, None).code(), Some(0));
+}
+
+fn stdin_eof_during_call(script: &str) {
+    let dir = project(script, 60_000);
+    let (mut server, pid) = start_call(dir.path());
+    drop(server.0.stdin.take());
+    assert_eq!(assert_all_gone(&mut server, Some(pid)).code(), Some(0));
+}
+
+#[test]
+fn stdin_eof_during_call_kills_tool() {
+    stdin_eof_during_call(DIRECT);
+}
+
+#[test]
+fn stdin_eof_during_call_kills_grandchild() {
+    stdin_eof_during_call(GRANDCHILD);
+}
+
+/// The client is its own process and holds the only write end of the pipe.
+#[test]
+fn killed_client_takes_server_and_tool_with_it() {
+    let dir = project(GRANDCHILD, 60_000);
+    let mut client = Owned(
+        Command::new("sh")
+            .args(["-c", r#"printf '%s\n' "$@"; exec sleep 60"#, "client"])
+            .args([INIT, INITIALIZED, &call(2)])
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("client"),
+    );
+    let pipe = client.0.stdout.take().expect("client stdout");
+    let mut server = serve(dir.path(), Stdio::from(pipe));
+    let mut out = BufReader::new(server.0.stdout.take().expect("stdout"));
+    assert!(reply(&mut out).contains("orphan-demo"));
+    let pid = tool_pid(dir.path());
+    assert!(running(pid));
+    client.0.kill().expect("SIGKILL the client");
+    client.0.wait().expect("reap client");
+    assert_eq!(assert_all_gone(&mut server, Some(pid)).code(), Some(0));
+}
+
+#[test]
+fn timed_out_tool_is_gone_while_server_lives() {
+    let dir = project(GRANDCHILD, 1000);
+    let (mut server, pid) = start_call(dir.path());
+    let deadline = Instant::now() + LIMIT;
+    while running(pid) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let alive = running(pid);
+    if alive {
+        signal("KILL", pid);
+    }
+    assert!(!alive, "timed-out tool still running");
+    assert!(server.0.try_wait().expect("try_wait").is_none());
+}
+
+/// A tool runs in its own process group, so a signal aimed at the server's
+/// group no longer reaches it: the server has to pass the shutdown on.
+#[test]
 fn terminating_signals_take_the_tool_with_the_server() {
     for name in ["INT", "TERM", "HUP"] {
-        let dir = project(DIRECT, 60_000);
+        let dir = project(GRANDCHILD, 60_000);
         let (mut server, pid) = start_call(dir.path());
         signal(name, server.0.id());
         assert_all_gone(&mut server, Some(pid));
+    }
+}
+
+#[test]
+fn tool_reading_stdin_does_not_swallow_the_next_message() {
+    let dir = project("cat", 3000);
+    let mut server = serve(dir.path(), Stdio::piped());
+    let mut out = BufReader::new(server.0.stdout.take().expect("stdout"));
+    let stdin = server.0.stdin.as_mut().expect("stdin");
+    writeln!(stdin, "{INIT}").expect("write");
+    assert!(reply(&mut out).contains("orphan-demo"));
+    writeln!(stdin, "{INITIALIZED}\n{}\n{}", call(2), call(3)).expect("write");
+    for id in [2, 3] {
+        // `cat` must end at once on EOF with nothing read.
+        let line = reply(&mut out);
+        assert!(line.contains(&format!("\"id\":{id}")), "got: {line}");
+        assert!(line.contains("exit_code"), "got: {line}");
+        assert!(
+            !line.contains("jsonrpc\\\":"),
+            "tool read a request: {line}"
+        );
     }
 }

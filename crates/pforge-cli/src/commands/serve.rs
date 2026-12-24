@@ -35,8 +35,9 @@ pub async fn execute(config_path: &str) -> Result<()> {
 
 /// Run `work` until it finishes or the server is told to stop.
 ///
-/// A signal sent to the server alone does not reach its tools. Returning lets
-/// the runtime drop the running call, which kills the tool.
+/// Each tool runs in its own process group, so a signal sent to the server's
+/// group (Ctrl-C, a closing terminal) no longer reaches it. Returning lets the
+/// runtime drop the running call, which kills that group.
 pub async fn until_signalled(work: impl Future<Output = Result<()>>) -> Result<()> {
     tokio::select! {
         // Handlers are installed before `work` can start a tool.

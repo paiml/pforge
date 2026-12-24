@@ -4,6 +4,7 @@ use std::process::{Command as Sync, Stdio};
 use std::time::{Duration, Instant};
 
 const PID: &str = "echo $$ > pid.tmp; mv pid.tmp pid; exec sleep 30";
+const GRANDCHILD: &str = "sleep 30 & echo $! > pid.tmp; mv pid.tmp pid; wait";
 
 fn sh(script: &str, cwd: &Path, timeout_ms: Option<u64>) -> CliHandler {
     CliHandler::new(
@@ -73,6 +74,11 @@ async fn timed_out_tool_is_killed() {
     timed_out(PID).await;
 }
 
+#[tokio::test]
+async fn timed_out_tool_grandchild_is_killed() {
+    timed_out(GRANDCHILD).await;
+}
+
 /// The server's shutdown path: the runtime goes away mid-request.
 fn shut_down_mid_call(script: &str) {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -88,6 +94,24 @@ fn shut_down_mid_call(script: &str) {
 #[test]
 fn runtime_shutdown_kills_tool() {
     shut_down_mid_call(PID);
+}
+
+#[test]
+fn runtime_shutdown_kills_tool_grandchild() {
+    shut_down_mid_call(GRANDCHILD);
+}
+
+/// A tool that finishes may leave a detached daemon behind on purpose.
+#[tokio::test]
+async fn finished_tool_keeps_its_detached_process() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let script = "sleep 30 >/dev/null 2>&1 & echo $! > pid";
+    let out = sh(script, dir.path(), None).execute(no_input()).await;
+    assert_eq!(out.expect("runs").exit_code, 0);
+    let pid = read_pid(dir.path());
+    let alive = running(pid);
+    kill(pid);
+    assert!(alive, "a successful call must not kill what it detached");
 }
 
 /// Re-runs itself with a piped stdin holding a message, standing in for the
