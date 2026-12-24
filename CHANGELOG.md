@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Fixed**
 
+- `pforge new` followed by `pforge serve` now gives a running server: the
+  scaffold declares a `cli` tool
+  (#23).
 - A `cli` tool process is now killed when its call times out or the client goes
   away (#18). A tool's stdin is now empty instead of the server's own, which
   carries the client's messages.

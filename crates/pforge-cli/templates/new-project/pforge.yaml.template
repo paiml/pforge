@@ -3,14 +3,10 @@ forge:
   version: 0.1.0
   transport: stdio
 
+# A `cli` tool runs a command, so `pforge serve` can dispatch it as it is.
 tools:
-  - type: native
+  - type: cli
     name: hello
-    description: "Say hello to someone"
-    handler:
-      path: handlers::hello::say_hello
-    params:
-      name:
-        type: string
-        required: true
-        description: "Name to greet"
+    description: "Say hello"
+    command: echo
+    args: ["Hello from {{PROJECT_NAME}}!"]
