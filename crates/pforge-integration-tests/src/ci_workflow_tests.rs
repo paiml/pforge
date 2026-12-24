@@ -8,7 +8,7 @@ const SAME_REPO: &str = "${{ !startsWith(github.event_name, 'pull_request') || g
 /// The whole `gate` job. It is the required check and it may run on a hosted
 /// runner, so any difference from this is a violation.
 const GATE: &str = r#"
-runs-on: ${{ (startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository) && fromJSON('["ubuntu-latest"]') || fromJSON('["self-hosted","clean-room","tier2","X64"]') }}
+runs-on: ${{ (startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository) && fromJSON('["ubuntu-latest"]') || fromJSON('["self-hosted","gate-light"]') }}
 timeout-minutes: 5
 permissions: {}
 needs: [ci, feature-matrix]
@@ -295,6 +295,22 @@ fn each_rule_fails_on_a_broken_ci_yml() {
         (
             r#"|| fromJSON('["self-hosted","#,
             r#"|| fromJSON('["#,
+            GATE_DIFFERS,
+        ),
+        // Another label set on a same-repo head.
+        (
+            r#"fromJSON('["self-hosted","gate-light"]')"#,
+            r#"fromJSON('["self-hosted","clean-room","tier2","X64"]')"#,
+            GATE_DIFFERS,
+        ),
+        (
+            r#"fromJSON('["self-hosted","gate-light"]')"#,
+            r#"fromJSON('["self-hosted"]')"#,
+            GATE_DIFFERS,
+        ),
+        (
+            r#"fromJSON('["self-hosted","gate-light"]')"#,
+            r#"fromJSON('["ubuntu-latest"]')"#,
             GATE_DIFFERS,
         ),
         ("  gate:\n", "  gate:\n    name: other\n", GATE_DIFFERS),

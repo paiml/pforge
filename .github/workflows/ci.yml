@@ -38,8 +38,10 @@ jobs:
   # one, and the gate is red rather than skipped. The hosted name is allowed
   # only because this job has no checkout, no secrets and no permissions, and
   # only the refuse step runs there.
+  # Our own branches ask for the small runner: this job only adds up results and
+  # has no checkout.
   gate:
-    runs-on: ${{ (startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository) && fromJSON('["ubuntu-latest"]') || fromJSON('["self-hosted","clean-room","tier2","X64"]') }}
+    runs-on: ${{ (startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository) && fromJSON('["ubuntu-latest"]') || fromJSON('["self-hosted","gate-light"]') }}
     timeout-minutes: 5
     permissions: {}
     needs: [ci, feature-matrix]
