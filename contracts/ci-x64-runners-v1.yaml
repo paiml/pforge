@@ -1,21 +1,24 @@
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   created: "2026-12-22"
   author: pforge
   description: >-
-    Every job of .github/workflows/ci.yml runs on self-hosted x64 runners, fork
-    code never reaches them, and the required `gate` check is red for a fork.
+    Every job of .github/workflows/ci.yml runs on self-hosted runners (x64, but
+    `gate` asks for the small runner), fork code never reaches them, and the
+    required `gate` check is red for a fork.
   references:
     - "https://github.com/paiml/pforge/issues/21"
+    - "https://github.com/paiml/pforge/issues/52"
   kind: schema
 equations:
   runner_labels:
-    formula: "for all job in ci.yml: labels(job) = {self-hosted, clean-room, tier2, X64}, except gate on a fork head"
+    formula: "for all job in ci.yml: labels(job) = {self-hosted, clean-room, tier2, X64}, except gate: labels(gate) = {self-hosted, gate-light}, and on a fork head the hosted one"
     domain: "jobs of .github/workflows/ci.yml, including the runs_on input of the shared call"
     codomain: "set of runner label sets"
     invariants:
       - "The only hosted runner named is in the fork-head branch of gate.runs-on"
       - "Every job with its own runs-on, except gate, has exactly the four labels and the same-repo guard"
+      - "gate asks for {self-hosted, gate-light} on a same-repo head; every other job asks for the four labels"
       - "ci is the only reusable-workflow call, it sets test_via_coverage (the coverage run is the test run), and feature-matrix exists"
       - "gate equals, as parsed YAML, the job pinned in the test: runner, timeout, empty permissions, needs, always() and both scripts"
       - "continue-on-error appears nowhere, and there are no workflow-level defaults"
