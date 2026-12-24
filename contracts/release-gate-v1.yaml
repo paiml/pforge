@@ -1,0 +1,24 @@
+metadata:
+  version: "1.0.0"
+  created: "2026-12-24"
+  author: pforge
+  description: >-
+    scripts/release.sh can say whether the required check `gate` is green,
+    because a release must come from a commit whose CI is green.
+  references:
+    - "scripts/release.sh"
+  kind: schema
+equations:
+  green:
+    formula: "green(c) iff R(c) is not empty and every r in R(c) is (completed, success), R(c) = latest check runs named gate from github-actions on c"
+    domain: "full commit shas of paiml/pforge"
+    codomain: "exit 0, or a line starting REFUSE: and exit 1"
+    invariants:
+      - "Red, pending, missing and unreadable are refusals"
+      - "A run of another app neither passes nor fails a commit"
+falsification_tests:
+  - id: FALSIFY-RELGATE-001
+    rule: "green"
+    prediction: "check exits 0 for the green answer only"
+    test: "cargo test -p pforge-integration-tests --lib"
+    if_fails: "a release can come from a commit whose CI is not green"
