@@ -133,7 +133,6 @@ Total: 40/40 tickets (100%) 🎉
 - [x] Published to crates.io (5 crates)
 - [x] Dockerfile (Debian + Alpine)
 - [x] Homebrew formula
-- [x] install.sh (one-line installer)
 - [x] Release automation (GitHub Actions)
 
 ### Testing ✅

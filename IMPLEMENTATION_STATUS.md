@@ -85,7 +85,6 @@ pforge has **successfully completed all 40 planned tickets** across 4 developmen
 - Cargo (crates.io - 5 crates published)
 - Homebrew (formula ready)
 - Docker (Debian + Alpine)
-- install.sh (one-line installer)
 - Binary releases (workflow ready)
 
 ### Observability ✅

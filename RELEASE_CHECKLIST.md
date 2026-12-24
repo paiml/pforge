@@ -135,7 +135,6 @@
 - [x] Dockerfile.alpine (minimal <20MB)
 - [x] docker-compose.yml
 - [x] Homebrew formula (Formula/pforge.rb)
-- [x] install.sh (one-line installer)
 - [x] GitHub releases with binaries:
   - [ ] Linux x86_64
   - [ ] Linux ARM64

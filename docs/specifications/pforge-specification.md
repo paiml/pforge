@@ -2351,7 +2351,6 @@ pforge/
 │   └── memory_benchmark.rs
 │
 └── scripts/                     # Utility scripts
-    ├── install.sh
     ├── check_performance_regression.sh
     └── release.sh
 ```

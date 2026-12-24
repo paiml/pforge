@@ -6,11 +6,6 @@
 
 ## Quick Install (Recommended)
 
-### One-Line Install (Linux/macOS)
-```bash
-curl -sSL https://raw.githubusercontent.com/paiml/pforge/main/install.sh | bash
-```
-
 ### Cargo (All Platforms)
 ```bash
 cargo install pforge-cli
@@ -147,9 +142,6 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
 # Install via cargo
 cargo install pforge-cli
-
-# Or use install script
-curl -sSL https://raw.githubusercontent.com/paiml/pforge/main/install.sh | bash
 ```
 
 #### Fedora/RHEL
