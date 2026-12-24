@@ -88,3 +88,57 @@ fn printed_steps_give_a_server_whose_tools_answer() {
     serve.arg("serve");
     assert_eq!(call_every_tool(serve, &project), ["hello"]);
 }
+
+#[test]
+fn version_pin_follows_the_workspace() {
+    let (_root, project) = scaffold("pinned");
+    let manifest = std::fs::read_to_string(project.join("Cargo.toml")).expect("Cargo.toml");
+    for dep in ["pforge-runtime", "pforge-config"] {
+        let pin = format!("{dep} = \"{}\"", env!("CARGO_PKG_VERSION"));
+        assert!(manifest.contains(&pin), "missing {pin:?} in:\n{manifest}");
+    }
+}
+
+#[test]
+#[ignore = "Slow compilation test - builds the generated project"]
+fn generated_project_builds_against_this_workspace_and_serves_a_native_tool() {
+    let (_root, project) = scaffold("scaffold-proof");
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates dir");
+    let append = |file: &str, text: String| {
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(project.join(file))
+            .and_then(|mut f| f.write_all(text.as_bytes()))
+            .expect("append");
+    };
+    let patch = |name: &str| format!("{name} = {{ path = {:?} }}\n", crates.join(name));
+    append(
+        "Cargo.toml",
+        format!(
+            "\n[patch.crates-io]\n{}{}",
+            patch("pforge-runtime"),
+            patch("pforge-config")
+        ),
+    );
+    append(
+        "pforge.yaml",
+        "\n  - type: native\n    name: greet\n    description: \"Greet someone\"\n    \
+         handler:\n      path: handlers::greet::GreetHandler\n    params:\n      \
+         name:\n        type: string\n        required: true\n"
+            .to_string(),
+    );
+
+    let build = Command::new(env!("CARGO_BIN_EXE_pforge"))
+        .arg("build")
+        .current_dir(&project)
+        .status()
+        .expect("`pforge build` must run");
+    assert!(build.success(), "the generated project does not build");
+
+    let target =
+        std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| project.join("target"), PathBuf::from);
+    let server = Command::new(target.join("debug/scaffold-proof"));
+    assert_eq!(call_every_tool(server, &project), ["greet", "hello"]);
+}

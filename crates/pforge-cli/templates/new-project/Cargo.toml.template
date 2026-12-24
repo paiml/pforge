@@ -4,7 +4,9 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-pforge-runtime = "0.1"
-tokio = { version = "1.35", features = ["full"] }
+pforge-runtime = "{{PFORGE_VERSION}}"
+pforge-config = "{{PFORGE_VERSION}}"
+async-trait = "0.1"
+schemars = { version = "0.8", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+tokio = { version = "1.35", features = ["full"] }

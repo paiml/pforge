@@ -1,0 +1,28 @@
+use pforge_runtime::{Error, Handler, Result};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct GreetInput {
+    pub name: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct GreetOutput {
+    pub message: String,
+}
+
+pub struct GreetHandler;
+
+#[async_trait::async_trait]
+impl Handler for GreetHandler {
+    type Input = GreetInput;
+    type Output = GreetOutput;
+    type Error = Error;
+
+    async fn handle(&self, input: Self::Input) -> Result<Self::Output> {
+        Ok(GreetOutput {
+            message: format!("Hello, {}!", input.name),
+        })
+    }
+}

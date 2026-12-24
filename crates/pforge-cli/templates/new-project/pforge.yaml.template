@@ -4,6 +4,7 @@ forge:
   transport: stdio
 
 # A `cli` tool runs a command, so `pforge serve` can dispatch it as it is.
+# A `native` tool is Rust compiled into this project's binary: see src/main.rs.
 tools:
   - type: cli
     name: hello
