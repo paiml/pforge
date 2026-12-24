@@ -19,16 +19,12 @@
 
 ## Overview
 
-pforge follows [Semantic Versioning 2.0.0](https://semver.org/) and uses automated release workflows for consistency and reliability.
+pforge follows [Semantic Versioning 2.0.0](https://semver.org/).
 
 ### Release Artifacts
 
-Each release produces:
-- **Binaries**: Linux (x86_64, musl), macOS (x86_64, ARM64), Windows (x86_64)
-- **Checksums**: SHA256 for all binaries
-- **Crates**: Published to crates.io
-- **Documentation**: Versioned API docs on docs.rs
-- **Changelog**: Auto-generated from commits
+A release is the crates on crates.io and their API docs on docs.rs. No workflow
+builds release binaries or creates a GitHub release.
 
 ---
 
@@ -53,105 +49,54 @@ During 0.x.x phase:
 
 ## Release Process
 
-### Method 1: Automated Script (Recommended)
+A release is made with `scripts/release.sh`, in four steps. It tags and publishes
+only a commit whose required check `gate` is green.
 
-**Step 1**: Run the release script
-
-```bash
-./scripts/release.sh <version>
-```
-
-Example:
-```bash
-./scripts/release.sh 0.2.0
-```
-
-The script will:
-1. Validate version format
-2. Check working directory is clean
-3. Update all Cargo.toml files
-4. Update Cargo.lock
-5. Run full test suite
-6. Run quality gates (clippy, fmt)
-7. Create release commit
-8. Create git tag
-
-**Step 2**: Review and push
+**Step 1**: Prepare, on a branch
 
 ```bash
-# Review the commit
-git show HEAD
-
-# Push commit and tag
-git push origin main
-git push origin v0.2.0
+./scripts/release.sh X.Y.Z
 ```
 
-**Step 3**: GitHub Actions takes over
+The script checks the version format and that the working directory is clean,
+sets the version in the Cargo.toml files, updates Cargo.lock, runs the tests,
+clippy and the format check, and commits. It makes no tag. Update `CHANGELOG.md`
+yourself, push the branch, open a pull request and merge it.
 
-The release workflow automatically:
-1. Runs pre-release quality gates
-2. Builds binaries for all platforms
-3. Generates changelog from commits
-4. Creates GitHub release with binaries
-5. Publishes crates to crates.io
-
-### Method 2: Manual Release
-
-**Step 1**: Update versions manually
+**Step 2**: Check the merged commit
 
 ```bash
-# Workspace Cargo.toml
-vim Cargo.toml  # Update version
-
-# All crate Cargo.toml files
-vim crates/pforge-cli/Cargo.toml
-vim crates/pforge-runtime/Cargo.toml
-# ... (all 6 crates)
-
-# Update lock file
-cargo check
+./scripts/release.sh check <sha>   # the full 40-character sha
 ```
 
-**Step 2**: Run quality gates
+It exits 0 only if `gate` is green on exactly that commit.
+
+**Step 3**: Tag, on the merged `main`
 
 ```bash
-# Run all tests
-cargo test --all --release
-
-# Check clippy
-cargo clippy --all-targets --all-features -- -D warnings
-
-# Check formatting
-cargo fmt --all -- --check
-
-# Security audit
-cargo audit
+git checkout main && git pull
+./scripts/release.sh tag X.Y.Z
 ```
 
-**Step 3**: Commit and tag
+The tag `vX.Y.Z` is made only on a clean tree at the freshly fetched
+`origin/main`, with that workspace version and a green `gate`. Build the tagged
+commit in a clean environment, then `git push origin vX.Y.Z`. A `v*` tag starts
+no workflow.
+
+**Step 4**: Publish the crates
 
 ```bash
-git add -A
-git commit -m "chore: bump version to 0.2.0"
-git tag -a v0.2.0 -m "Release v0.2.0"
+./scripts/release.sh publish X.Y.Z
 ```
 
-**Step 4**: Push
+It needs a clean tree, `HEAD` at the commit of the tag and a green `gate`. It
+publishes `pforge-config`, `pforge-macro`, `pforge-runtime`, `pforge-codegen` and
+`pforge-cli` in that order, with the locked versions, and uses only cargo's own
+credentials file. It skips a version that crates.io already has and stops at the
+first failure.
 
-```bash
-git push origin main
-git push origin v0.2.0
-```
-
-### Method 3: GitHub UI (Manual Trigger)
-
-1. Go to **Actions** → **Release** workflow
-2. Click **Run workflow**
-3. Enter version (e.g., `0.2.0`)
-4. Click **Run workflow**
-
-This triggers the full release process without pushing a tag first.
+`publish-mcp.yml` is a separate path: a tag `mcp-v*` starts it, and it publishes
+the crates and the MCP registry entry.
 
 ---
 
@@ -271,23 +216,18 @@ cargo bench --package pforge-runtime
 
 ### Verification
 
-After release workflow completes:
+After publishing:
 
-1. **Check GitHub Release**
-   - Navigate to: https://github.com/paiml/pforge/releases
-   - Verify binaries uploaded (5 platforms + checksums)
-   - Review auto-generated changelog
-
-2. **Check crates.io**
+1. **Check crates.io**
    - Visit: https://crates.io/crates/pforge-cli
    - Verify new version published
-   - Check all 6 crates published successfully
+   - Check all 5 crates published successfully
 
-3. **Check docs.rs**
+2. **Check docs.rs**
    - Visit: https://docs.rs/pforge-runtime
    - Verify docs built for new version
 
-4. **Test Installation**
+3. **Test Installation**
    ```bash
    cargo install pforge-cli
    pforge --version  # Should show new version
@@ -295,16 +235,12 @@ After release workflow completes:
 
 ### Announcement
 
-1. **GitHub Release Notes**
-   - Auto-generated changelog is sufficient
-   - Optionally add release highlights manually
-
-2. **Social Media** (Optional)
+1. **Social Media** (Optional)
    - Twitter/X announcement
    - Reddit (r/rust)
    - Discord community
 
-3. **Documentation Updates**
+2. **Documentation Updates**
    - Update README badges if needed
    - Update version references in docs
 
@@ -319,74 +255,20 @@ Track for 24-48 hours:
 
 ## Hotfix Releases
 
-For critical bugs in production:
-
-### 1. Create Hotfix Branch
-
-```bash
-git checkout -b hotfix/0.1.1 v0.1.0
-```
-
-### 2. Fix the Bug
-
-```bash
-# Make minimal changes
-vim src/critical_bug.rs
-
-# Test the fix
-cargo test
-```
-
-### 3. Bump Patch Version
-
-```bash
-./scripts/release.sh 0.1.1
-```
-
-### 4. Merge to Main
-
-```bash
-# Create PR or merge directly (emergency only)
-git checkout main
-git merge hotfix/0.1.1
-
-# Push
-git push origin main
-git push origin v0.1.1
-```
-
-### 5. Backport if Needed
-
-If main has diverged significantly:
-```bash
-git checkout main
-git cherry-pick <hotfix-commit-sha>
-```
+A hotfix is a patch release. Fix the bug on a branch from `main`, with a test,
+merge it through a pull request, and then follow the
+[Release Process](#release-process). The script tags only the head of `main`.
 
 ---
 
 ## Troubleshooting
 
-### Release Workflow Failed
-
-**Symptoms**: GitHub Actions release workflow shows errors
-
-**Common Causes**:
-1. Quality gates failed (tests, clippy, audit)
-2. Binary build failed (platform-specific issue)
-3. crates.io publish failed (version already exists)
-
-**Solutions**:
-1. **Fix quality gates**: Address test/clippy failures locally
-2. **Check build logs**: Platform-specific dependencies might be missing
-3. **Version conflict**: Bump to next version, don't reuse
-
 ### Crates Not Publishing
 
-**Symptoms**: publish-crates job fails
+**Symptoms**: the publish step of `publish-mcp.yml` fails
 
 **Causes**:
-- Missing `CARGO_TOKEN` secret
+- Missing `CARGO_TOKEN` secret (the workflow)
 - Version already published
 - Dependency not available yet
 
@@ -396,24 +278,10 @@ git cherry-pick <hotfix-commit-sha>
 # Settings → Secrets → CARGO_TOKEN
 
 # Check crates.io manually
-# Dependency publishing order: macro → config → runtime → codegen → bridge → cli
+# Dependency publishing order: config → macro → runtime → codegen → cli
 
-# Wait 30 seconds between publishes (already in workflow)
+# The workflow waits for each crate to appear before the next one
 ```
-
-### Binary Downloads Failing
-
-**Symptoms**: Release created but no binaries attached
-
-**Causes**:
-- Build job failed
-- Asset upload failed
-- Timeout
-
-**Solutions**:
-- Check build-release job logs
-- Re-run failed jobs in GitHub UI
-- Manually build and upload if needed
 
 ### Version Mismatch
 
@@ -453,28 +321,10 @@ cargo yank --vers 0.2.0 pforge-runtime
 
 **Note**: Yanking prevents new downloads but doesn't break existing users
 
-### 2. Delete GitHub Release
+### 2. Create Fix Release
 
-1. Go to https://github.com/paiml/pforge/releases
-2. Click release to delete
-3. Click **Delete release**
-4. Keep the tag (don't delete)
-
-### 3. Mark as Pre-release (Alternative)
-
-Instead of deleting:
-1. Edit release
-2. Check **Set as a pre-release**
-3. Add warning to description
-
-### 4. Create Fix Release
-
-```bash
-# Bump to next patch version
-./scripts/release.sh 0.2.1
-
-# Include fix and explanation in commit
-```
+Fix the problem on `main` and make the next patch version with the
+[Release Process](#release-process).
 
 ---
 
@@ -486,18 +336,14 @@ Before releasing, ensure:
 - [ ] No clippy warnings (`cargo clippy --all-targets --all-features -- -D warnings`)
 - [ ] Formatting correct (`cargo fmt --all -- --check`)
 - [ ] No security issues (`cargo audit`)
-- [ ] Version bumped in all Cargo.toml files
-- [ ] Cargo.lock updated (`cargo check`)
-- [ ] CHANGELOG.md updated (optional, auto-generated)
+- [ ] Version and Cargo.lock set by `scripts/release.sh X.Y.Z`
+- [ ] CHANGELOG.md updated
 - [ ] Working directory clean (`git status`)
-- [ ] On main branch (`git branch`)
+- [ ] `gate` green on the commit to tag (`scripts/release.sh check <sha>`)
 
 After releasing, verify:
 
-- [ ] GitHub release created
-- [ ] Binaries uploaded (5 platforms)
-- [ ] Checksums uploaded
-- [ ] Crates published to crates.io (all 6)
+- [ ] Crates published to crates.io (all 5)
 - [ ] Docs built on docs.rs
 - [ ] Installation works (`cargo install pforge-cli`)
 - [ ] Version correct (`pforge --version`)
