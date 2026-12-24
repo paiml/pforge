@@ -4,3 +4,6 @@
 #[cfg(test)]
 mod ci_workflow_tests;
 mod readme_tests;
+
+#[cfg(test)]
+mod release_script_tests;

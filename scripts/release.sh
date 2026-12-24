@@ -1,12 +1,31 @@
 #!/bin/bash
-# pforge Release Script
-# Automates version bumping and release tagging
+# pforge Release Script. Contract: contracts/release-gate-v1.yaml
 #
 # Usage:
-#   ./scripts/release.sh <version>
-#   ./scripts/release.sh 0.2.0
+#   ./scripts/release.sh X.Y.Z          bump, test, commit and tag
+#   ./scripts/release.sh check <sha>    is `gate` green on this commit?
 
 set -e
+
+refuse() { echo "REFUSE: $*"; exit 1; }
+
+check_gate() {
+    local rows slug status conclusion seen=""
+    [[ "$1" =~ ^[0-9a-f]{40}$ ]] || refuse "not a full commit sha: '$1'"
+    rows=$(gh api --paginate "repos/paiml/pforge/commits/$1/check-runs?check_name=gate&filter=latest&per_page=100" \
+        --jq '.check_runs[] | "\(.app.slug) \(.status) \(.conclusion)"') || refuse "cannot read the check runs of $1"
+    while read -r slug status conclusion; do
+        [ "$slug" = github-actions ] || continue
+        [ "$status $conclusion" = "completed success" ] || refuse "gate on $1 is $status $conclusion"
+        seen=yes
+    done <<<"$rows"
+    [ -n "$seen" ] || refuse "no gate run from github-actions on $1"
+    echo "gate is green on $1"
+}
+
+case "$1" in
+    check) check_gate "$2"; exit 0 ;;
+esac
 
 # Colors for output
 RED='\033[0;31m'
