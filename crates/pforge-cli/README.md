@@ -21,9 +21,6 @@ cd my-server
 pforge serve
 ```
 
-This needs a version newer than the published 0.2.2, whose `pforge serve`
-refuses the project that `pforge new` writes.
-
 The server speaks MCP over stdin and stdout, so point an MCP client at it.
 
 ## Commands

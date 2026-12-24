@@ -1,6 +1,6 @@
 # pforge User Guide
 
-**Version**: 0.1.0
+**Version**: 0.2.3
 **Last Updated**: 2025-10-03
 
 ---
@@ -79,7 +79,7 @@ cargo install --path crates/pforge-cli
 
 ```bash
 pforge --version
-# Output: pforge 0.1.0
+# Output: pforge 0.2.3
 ```
 
 ---
@@ -560,6 +560,11 @@ tools:
 
 Wrap existing command-line tools as MCP tools.
 
+A client can add arguments to any command tool (`args`), and they are not
+checked. Do not choose a command whose options can start other programs;
+`find`, for one, does it with `-exec`. A client cannot set environment
+variables; `env` is yours alone.
+
 ```yaml
 tools:
   # Simple command
@@ -588,7 +593,7 @@ tools:
 ```
 
 **Use Cases**:
-- System commands (`ls`, `grep`, `find`)
+- System commands (`ls`, `grep`)
 - Git operations (`git status`, `git log`)
 - Docker management (`docker ps`, `docker logs`)
 - Cloud CLI (`aws s3 ls`, `gcloud compute list`)
@@ -903,4 +908,4 @@ RUST_LOG=pforge=trace pforge serve
 ---
 
 **Last Updated**: 2025-10-03
-**pforge Version**: 0.1.0
+**pforge Version**: 0.2.3
