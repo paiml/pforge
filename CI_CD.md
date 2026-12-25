@@ -10,6 +10,7 @@ Every job runs on self-hosted Linux runners, and those that build or test this c
 | `pr-gate.yml` | a pull request is opened or reopened | checks that the author may contribute |
 | `nightly.yml` | 04:00 UTC, by hand | builds `pforge` for Linux x86_64 and keeps it as a workflow artifact; publishes nothing |
 | `fuzz.yml` | 02:00 UTC, by hand | runs the fuzz targets |
+| `book.yml` | push to `main` that changes `pforge-book/` or the workflow, by hand | builds the book and, on `main` only, deploys it to GitHub Pages |
 | `publish-mcp.yml` | an `mcp-v*` tag, by hand | tests, publishes to crates.io (on a tag only) and to the MCP registry; still on a GitHub-hosted runner (#25) |
 
 The binary that `nightly.yml` builds needs glibc 2.39 or newer (#48). The `nightly` release of 10 November 2026 on GitHub is old and no longer updated.

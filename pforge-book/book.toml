@@ -6,7 +6,6 @@ title = "pforge: EXTREME TDD for MCP Servers"
 authors = ["Pragmatic AI Labs"]
 description = "Build production-ready MCP servers with EXTREME Test-Driven Development - 5-minute cycles, zero tolerance quality gates"
 language = "en"
-multilingual = false
 src = "src"
 
 [build]
@@ -22,9 +21,8 @@ default-theme = "rust"
 preferred-dark-theme = "coal"
 smart-punctuation = true
 mathjax-support = false
-copy-fonts = true
 git-repository-url = "https://github.com/paiml/pforge"
-git-repository-icon = "fa-github"
+git-repository-icon = "fab-github"
 edit-url-template = "https://github.com/paiml/pforge/edit/main/pforge-book/{path}"
 
 [output.html.print]

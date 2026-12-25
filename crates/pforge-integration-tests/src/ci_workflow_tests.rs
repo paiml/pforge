@@ -749,3 +749,120 @@ fn each_cargo_home_rule_fails_on_a_broken_job() {
     assert!(reported("${{ matrix.os }}", std::slice::from_ref(&cargo)));
     assert!(!reported("ubuntu-latest", &[cargo]));
 }
+
+const BOOK: &str = include_str!("../../../.github/workflows/book.yml");
+const BOOK_ACTIONS: [&str; 4] = [
+    "actions/checkout",
+    "actions/configure-pages",
+    "actions/upload-pages-artifact",
+    "actions/deploy-pages",
+];
+/// mdbook can print an error and exit 0, so the build step looks for one.
+const ERROR_CHECK: &str = r#"2>&1 | tee "$log"
+if grep -q '^ERROR' "$log"; then
+  echo "::error::mdbook printed an error"
+  exit 1
+fi
+"#;
+
+/// `book.yml` deploys, so its events, job guards, job permissions and actions
+/// differ from a scheduled workflow's. The other scheduled rules hold.
+fn book_violations(yaml: &str) -> Vec<String> {
+    let doc: Value = serde_yaml::from_str(yaml).expect("book.yml is YAML");
+    let mut bad = scheduled_violations(yaml);
+    let differs = ["another trigger", "no fork guard", "job permissions"];
+    bad.retain(|v| !differs.contains(&v.as_str()) && v != "an action that is not allowed");
+    let events = "push: {branches: [main], paths: ['pforge-book/**', .github/workflows/book.yml]}\nworkflow_dispatch:";
+    pinned(&mut bad, &doc["on"], events, "other events");
+    let one = "{group: pages, cancel-in-progress: false}";
+    pinned(&mut bad, &doc["concurrency"], one, "concurrency");
+    let main = format!("{THIS_REPO} && github.ref == 'refs/heads/main'");
+    let deploy = "{pages: write, id-token: write}";
+    for (name, guard, permissions) in [("build", THIS_REPO, "~"), ("deploy", &main, deploy)] {
+        let job = &doc["jobs"][name];
+        check(&mut bad, job["if"].as_str() == Some(guard), "no guard");
+        pinned(
+            &mut bad,
+            &job["permissions"],
+            permissions,
+            "job permissions",
+        );
+    }
+    for (_, job) in doc["jobs"].as_mapping().expect("jobs") {
+        for step in job["steps"].as_sequence().into_iter().flatten() {
+            let action = step["uses"].as_str().and_then(|u| u.split('@').next());
+            let allowed = action.is_none_or(|a| BOOK_ACTIONS.contains(&a));
+            check(&mut bad, allowed, "an action that is not on the list");
+        }
+    }
+    let two = doc["jobs"].as_mapping().is_some_and(|j| j.len() == 2);
+    check(&mut bad, two, "another job");
+    let steps = doc["jobs"]["build"]["steps"].as_sequence();
+    let checked = steps.into_iter().flatten().any(|s| {
+        let run = s["run"].as_str().unwrap_or_default();
+        run.starts_with("set -euo pipefail\n") && run.ends_with(ERROR_CHECK) && s["if"].is_null()
+    });
+    check(&mut bad, checked, "no ERROR check");
+    bad
+}
+
+#[test]
+fn book_yml_deploys_from_main_on_self_hosted_x64() {
+    assert_eq!(book_violations(BOOK), Vec::<String>::new());
+}
+
+#[test]
+fn each_book_rule_fails_on_a_broken_workflow() {
+    let cases = [
+        (", X64]", "]", "exactly the four labels"),
+        (
+            "[self-hosted, clean-room, tier2, X64]",
+            "ubuntu-latest",
+            "a hosted runner",
+        ),
+        ("  workflow_dispatch:", "  pull_request:", "other events"),
+        ("contents: read", "contents: write", "permissions are not"),
+        (
+            "      pages: write",
+            "      actions: write\n      pages: write",
+            "job permissions",
+        ),
+        (" && github.ref == 'refs/heads/main'", "", "no guard"),
+        (
+            "cancel-in-progress: false",
+            "cancel-in-progress: true",
+            "concurrency",
+        ),
+        ("    timeout-minutes: 30\n", "", "no timeout"),
+        (
+            "    steps:",
+            "    continue-on-error: true\n    steps:",
+            "continue-on-error",
+        ),
+        (
+            "actions/deploy-pages",
+            "peaceiris/actions-gh-pages",
+            "an action that is not on the list",
+        ),
+        (
+            "if grep -q '^ERROR'",
+            "if false && grep -q '^ERROR'",
+            "no ERROR check",
+        ),
+        ("set -euo pipefail", "set -eu", "no ERROR check"),
+        (
+            "  deploy:",
+            "  x:\n    permissions: write-all\n    runs-on: [self-hosted, clean-room, tier2, X64]\n    timeout-minutes: 5\n  deploy:",
+            "another job",
+        ),
+    ];
+    let mut missed = Vec::new();
+    for (from, to, message) in cases {
+        assert!(BOOK.contains(from), "book.yml no longer holds {from:?}");
+        let found = book_violations(&BOOK.replacen(from, to, 1));
+        if !found.iter().any(|v| v.contains(message)) {
+            missed.push(format!("{to:?} wants {message:?}, got {found:?}"));
+        }
+    }
+    assert_eq!(missed, Vec::<String>::new());
+}

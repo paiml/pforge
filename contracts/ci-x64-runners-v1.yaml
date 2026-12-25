@@ -12,6 +12,7 @@ metadata:
     - "https://github.com/paiml/pforge/issues/32"
     - "https://github.com/paiml/pforge/issues/22"
     - "https://github.com/paiml/pforge/issues/69"
+    - "https://github.com/paiml/pforge/issues/40"
   kind: schema
 equations:
   runner_labels:
@@ -48,3 +49,8 @@ falsification_tests:
     prediction: "no job is reported; a job without the line, with a fixed path, or with the line after its first cargo call is"
     test: "cargo test -p pforge-integration-tests --lib"
     if_fails: "a job builds from the cargo folder every job on the runner shares, which another job can rewrite meanwhile"
+  - id: FALSIFY-CIRUN-004
+    rule: "book.yml: the scheduled rules, but it starts on a push to main of the book or itself and by hand, its actions are checkout and the three of GitHub Pages, the jobs are build and deploy alone, only deploy, only on main, has pages and id-token write, one deployment runs at a time uncancelled, and an ERROR line of mdbook fails the build"
+    prediction: "book.yml has no violation; another label set, event or permission, a missing guard or timeout, another job or action, continue-on-error, a cancelling group or a missing ERROR check gives one"
+    test: "cargo test -p pforge-integration-tests --lib"
+    if_fails: "the published book can come from another ref, or from a build that dropped its settings"
