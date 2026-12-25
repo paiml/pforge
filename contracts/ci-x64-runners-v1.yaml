@@ -1,5 +1,5 @@
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   created: "2026-12-22"
   author: pforge
   description: >-
@@ -11,6 +11,7 @@ metadata:
     - "https://github.com/paiml/pforge/issues/52"
     - "https://github.com/paiml/pforge/issues/32"
     - "https://github.com/paiml/pforge/issues/22"
+    - "https://github.com/paiml/pforge/issues/69"
   kind: schema
 equations:
   runner_labels:
@@ -42,3 +43,8 @@ falsification_tests:
     prediction: "nightly.yml and fuzz.yml have no violation; another label set, trigger or permission, a missing timeout or guard, sudo, any other action, continue-on-error, a secret or token in any form or cargo publish, gh release, git push or git tag gives one"
     test: "cargo test -p pforge-integration-tests --lib"
     if_fails: "a scheduled workflow can run on a hosted or ARM runner, in a fork, or publish"
+  - id: FALSIFY-CIRUN-003
+    rule: "every workflow file: a job not on a plain hosted name calls cargo in a run script only with CARGO_HOME under $RUNNER_TEMP, written to $GITHUB_ENV by an earlier step or exported earlier in the same script"
+    prediction: "no job is reported; a job without the line, with a fixed path, or with the line after its first cargo call is"
+    test: "cargo test -p pforge-integration-tests --lib"
+    if_fails: "a job builds from the cargo folder every job on the runner shares, which another job can rewrite meanwhile"
