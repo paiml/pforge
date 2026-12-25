@@ -33,6 +33,24 @@ steps:
       echo "ci passed"
 "#;
 
+/// The whole `ci` job, the call of the shared workflow. One input more or less
+/// changes what CI runs, so a change to the call is a change here too.
+const CI_JOB: &str = r#"
+uses: paiml/.github/.github/workflows/sovereign-ci.yml@main
+with:
+  repo: ${{ github.event.repository.name }}
+  runs_on: '["self-hosted","clean-room","tier2","X64"]'
+  test_via_coverage: true
+secrets: inherit
+"#;
+
+/// The events that start `ci.yml`, with their filters.
+const EVENTS: &str = r"
+push: {branches: [main, master]}
+pull_request: {branches: [main, master]}
+workflow_dispatch:
+";
+
 fn exactly_the_labels(value: &Value) -> bool {
     value.as_sequence().is_some_and(|seq| {
         seq.len() == LABELS.len()
@@ -84,11 +102,6 @@ fn shared_call(bad: &mut Vec<String>, shared: &Value) {
         runs_on.as_ref().is_some_and(exactly_the_labels),
         "ci: with.runs_on is not exactly the four labels",
     );
-    check(
-        bad,
-        shared["with"]["test_via_coverage"].as_bool() == Some(true),
-        "ci: test_via_coverage is not true",
-    );
 }
 
 /// `gate` is pinned whole and `ci` is the shared call. Every other job brings
@@ -99,6 +112,13 @@ fn other_jobs(bad: &mut Vec<String>, jobs: &Value) {
         if name == "gate" {
             continue;
         }
+        // `gate` is the only required check.
+        let needs = jobs["gate"]["needs"].as_sequence();
+        check(
+            bad,
+            needs.is_some_and(|n| n.iter().any(|v| v.as_str() == Some(name))),
+            &format!("{name}: not in gate.needs"),
+        );
         if !job["uses"].is_null() {
             let what = format!("{name}: a second reusable-workflow call");
             check(bad, name == "ci", &what);
@@ -122,9 +142,10 @@ fn other_jobs(bad: &mut Vec<String>, jobs: &Value) {
     );
 }
 
-fn pinned_gate(bad: &mut Vec<String>, gate: &Value) {
-    let pinned: Value = serde_yaml::from_str(GATE).expect("GATE is YAML");
-    check(bad, *gate == pinned, "gate: differs from the pinned job");
+/// Parsed YAML against a pinned copy, so comments and layout are free.
+fn pinned(bad: &mut Vec<String>, found: &Value, pin: &str, what: &str) {
+    let pin: Value = serde_yaml::from_str(pin).expect("the pin is YAML");
+    check(bad, *found == pin, what);
 }
 
 /// Keys that would let a failure pass, or change how every script runs.
@@ -139,6 +160,7 @@ fn forbidden_keys(bad: &mut Vec<String>, doc: &Value) {
         doc.get("defaults").is_none(),
         "workflow-level defaults",
     );
+    check(bad, doc.get("env").is_none(), "workflow-level env");
 }
 
 /// The one permitted hosted name is in gate.runs-on, which is pinned.
@@ -154,7 +176,20 @@ fn violations(yaml: &str) -> Vec<String> {
     let mut bad = Vec::new();
     shared_call(&mut bad, &doc["jobs"]["ci"]);
     other_jobs(&mut bad, &doc["jobs"]);
-    pinned_gate(&mut bad, &doc["jobs"]["gate"]);
+    let jobs = &doc["jobs"];
+    pinned(
+        &mut bad,
+        &jobs["ci"],
+        CI_JOB,
+        "ci: differs from the pinned call",
+    );
+    pinned(
+        &mut bad,
+        &jobs["gate"],
+        GATE,
+        "gate: differs from the pinned job",
+    );
+    pinned(&mut bad, &doc["on"], EVENTS, "on: not the pinned events");
     forbidden_keys(&mut bad, &doc);
     hosted_names(&mut bad, doc);
     bad
@@ -190,7 +225,7 @@ fn each_rule_fails_on_a_broken_ci_yml() {
         (
             "      test_via_coverage: true\n",
             "",
-            "ci: test_via_coverage is not true",
+            "ci: differs from the pinned call",
         ),
         // Jobs with their own runner.
         (
@@ -328,6 +363,27 @@ fn each_rule_fails_on_a_broken_ci_yml() {
         ),
         ("permissions: {}", "permissions: write-all", GATE_DIFFERS),
         ("permissions: {}", "x-permissions: {}", GATE_DIFFERS),
+        // Gaps of #32.
+        (
+            "    secrets: inherit\n",
+            "      skip_coverage: true\n    secrets: inherit\n",
+            "ci: differs from the pinned call",
+        ),
+        (
+            "jobs:\n",
+            "env:\n  RUSTFLAGS: --cap-lints=allow\njobs:\n",
+            "workflow-level env",
+        ),
+        (
+            "  workflow_dispatch:\n",
+            "  workflow_dispatch:\n  pull_request_target:\n",
+            "on: not the pinned events",
+        ),
+        (
+            "jobs:\n",
+            "jobs:\n  extra:\n    runs-on: [self-hosted, clean-room, tier2, X64]\n    if: ${{ !startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository }}\n",
+            "extra: not in gate.needs",
+        ),
     ];
     let mut missed = Vec::new();
     for (from, to, message) in cases {
@@ -345,6 +401,25 @@ const FUZZ: &str = include_str!("../../../.github/workflows/fuzz.yml");
 /// Workflows that a timer or a person starts, never a pull request.
 const SCHEDULED: [(&str, &str); 2] = [("nightly.yml", NIGHTLY), ("fuzz.yml", FUZZ)];
 const THIS_REPO: &str = "github.repository == 'paiml/pforge'";
+/// The actions a scheduled workflow may use. A list of what is allowed, so a
+/// toolchain action nobody thought of is reported too.
+const ACTIONS: [&str; 3] = [
+    "actions/checkout",
+    "actions/cache",
+    "actions/upload-artifact",
+];
+
+/// Names of commands that publish. A list of names is no proof; what stops a
+/// publish is the missing secret and `contents: read`.
+const PUBLISH: [&str; 4] = ["cargo publish", "gh release", "git push", "git tag"];
+/// Ways to name a secret or the token, without blanks and in lower case. A
+/// checkout uses the token by itself, without any of them.
+const SECRETS: [&str; 4] = [
+    "secrets",
+    "github.token",
+    "github['token']",
+    "tojson(github)",
+];
 
 fn scheduled_violations(yaml: &str) -> Vec<String> {
     let doc: Value = serde_yaml::from_str(yaml).expect("the workflow is YAML");
@@ -368,13 +443,23 @@ fn scheduled_violations(yaml: &str) -> Vec<String> {
             "no fork guard",
         );
         check(&mut bad, job["permissions"].is_null(), "job permissions");
+        for step in job["steps"].as_sequence().into_iter().flatten() {
+            let action = step["uses"].as_str().and_then(|u| u.split('@').next());
+            let allowed = action.is_none_or(|a| ACTIONS.contains(&a));
+            check(&mut bad, allowed, "an action that is not allowed");
+            let run = step["run"].as_str().unwrap_or_default();
+            let publishes = PUBLISH.iter().any(|c| run.contains(c));
+            check(&mut bad, !publishes, "a command that publishes");
+        }
     }
     check(&mut bad, !names_hosted(&doc), "a hosted runner is named");
     let text = serde_yaml::to_string(&doc).expect("YAML"); // comments dropped
-    let shared_home = ["sudo ", "rust-toolchain@"]
-        .iter()
-        .any(|s| text.contains(s));
-    check(&mut bad, !shared_home, "changes the runner");
+    check(&mut bad, !text.contains("sudo "), "changes the runner");
+    let words = text.to_ascii_lowercase().replace(' ', "");
+    let secret = SECRETS.iter().any(|s| words.contains(s));
+    check(&mut bad, !secret, "a secret is used");
+    let passes = has_key(&doc, "continue-on-error");
+    check(&mut bad, !passes, "continue-on-error is set");
     bad
 }
 
@@ -387,6 +472,8 @@ fn scheduled_workflows_run_on_self_hosted_x64() {
 
 #[test]
 fn each_scheduled_rule_fails_on_a_broken_workflow() {
+    const SECRET: &str = "a secret is used";
+    const PUBLISHES: &str = "a command that publishes";
     let cases = [
         ("contents: read", "contents: write", "permissions are not"),
         ("  workflow_dispatch:", "  pull_request:", "another trigger"),
@@ -407,16 +494,54 @@ fn each_scheduled_rule_fails_on_a_broken_workflow() {
             "o/ubuntu-latest@v5",
             "a hosted runner",
         ),
+        (
+            "actions/checkout@v5",
+            "actions-rs/toolchain@v1",
+            "an action that is not allowed",
+        ),
+        (
+            "actions/checkout@v5",
+            "moonrepo/setup-rust@v1",
+            "an action that is not allowed",
+        ),
+        (
+            "run: cargo build",
+            "run: sudo cargo build",
+            "changes the runner",
+        ),
     ];
+    let mut missed = Vec::new();
     for (from, to, message) in cases {
         assert!(
             NIGHTLY.contains(from),
             "nightly.yml no longer holds {from:?}"
         );
         let found = scheduled_violations(&NIGHTLY.replacen(from, to, 1));
-        assert!(
-            found.iter().any(|v| v.contains(message)),
-            "{to:?}: {found:?}"
-        );
+        if !found.iter().any(|v| v.contains(message)) {
+            missed.push(format!("{to:?} wants {message:?}, got {found:?}"));
+        }
     }
+    // One step more in nightly.yml.
+    let steps = [
+        (
+            "run: a, continue-on-error: true",
+            "continue-on-error is set",
+        ),
+        ("run: a, env: {T: '${{ secrets.T }}'}", SECRET),
+        ("run: a, env: {T: \"${{ secrets['T'] }}\"}", SECRET),
+        ("run: a, env: {T: '${{ toJSON(secrets) }}'}", SECRET),
+        ("run: a, env: {T: '${{ github.token }}'}", SECRET),
+        ("run: cargo publish", PUBLISHES),
+        ("run: gh release create v1", PUBLISHES),
+        ("run: git push", PUBLISHES),
+        ("run: git tag v1", PUBLISHES),
+    ];
+    for (step, message) in steps {
+        let added = format!("    steps:\n      - {{{step}}}\n");
+        let found = scheduled_violations(&NIGHTLY.replacen("    steps:\n", &added, 1));
+        if !found.iter().any(|v| v.contains(message)) {
+            missed.push(format!("{step:?} wants {message:?}, got {found:?}"));
+        }
+    }
+    assert_eq!(missed, Vec::<String>::new());
 }
