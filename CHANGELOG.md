@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tests moved to `pforge-cli`, where cargo always builds the binary they start; before, they skipped
   silently when they did not find it, as happens with Rust 1.100.
 
+**Fixed**
+
+- A program that embeds the runtime gets the signal handling of `pforge serve`
+  from `pforge_runtime::run_until_stopped`.
+  `McpServer::run` alone still handles no signals (#26).
+
 ## [0.2.3] - 2026-12-25
 
 **Changed**

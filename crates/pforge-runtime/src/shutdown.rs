@@ -14,6 +14,20 @@ use std::time::Duration;
 /// runtime and shuts it down first. So call it once, from a plain `fn main`
 /// and not from `#[tokio::main]`, as the last thing `main` does: the signals
 /// stay caught after it returns, and on a stop it does not return.
+///
+/// ```no_run
+/// use pforge_runtime::{run_until_stopped, McpServer};
+///
+/// fn main() -> Result<(), Box<dyn std::error::Error>> {
+///     run_until_stopped(serve())
+/// }
+///
+/// async fn serve() -> Result<(), Box<dyn std::error::Error>> {
+///     let config = pforge_config::parse_config("pforge.yaml".as_ref())?;
+///     McpServer::new(config).run().await?;
+///     Ok(())
+/// }
+/// ```
 pub fn run_until_stopped<E>(work: impl Future<Output = Result<(), E>>) -> Result<(), E>
 where
     E: From<std::io::Error>,
