@@ -45,12 +45,12 @@ falsification_tests:
     test: "cargo test -p pforge-integration-tests --lib"
     if_fails: "a scheduled workflow can run on a hosted or ARM runner, in a fork, or publish"
   - id: FALSIFY-CIRUN-003
-    rule: "every workflow file: a job not on a plain hosted name calls cargo in a run script only with CARGO_HOME under $RUNNER_TEMP, written to $GITHUB_ENV by an earlier step or exported earlier in the same script"
-    prediction: "no job is reported; a job without the line, with a fixed path, or with the line after its first cargo call is"
+    rule: "every workflow file: a job not on a plain hosted name calls cargo in a run script only with CARGO_HOME under $RUNNER_TEMP, appended to $GITHUB_ENV (by that line or its { ... } block) by an earlier step, or exported earlier in the same script, and not unset since"
+    prediction: "no job is reported; a job without the line, with a line only printed, a fixed path, the line after its first cargo call or an unset before a call is"
     test: "cargo test -p pforge-integration-tests --lib"
     if_fails: "a job builds from the cargo folder every job on the runner shares, which another job can rewrite meanwhile"
   - id: FALSIFY-CIRUN-004
-    rule: "book.yml: the scheduled rules, but it starts on a push to main of the book or itself and by hand, its actions are checkout and the three of GitHub Pages, the jobs are build and deploy alone, only deploy, only on main, has pages and id-token write, one deployment runs at a time uncancelled, and an ERROR line of mdbook fails the build"
-    prediction: "book.yml has no violation; another label set, event or permission, a missing guard or timeout, another job or action, continue-on-error, a cancelling group or a missing ERROR check gives one"
+    rule: "book.yml: the scheduled rules, but it starts on a push to main of the book or itself and by hand, the only jobs, build and deploy, equal the jobs pinned in the test (so only deploy, only on main, has pages and id-token write), there is no workflow env or defaults, main deploys one at a time uncancelled and no other ref shares its group"
+    prediction: "book.yml has no violation; another label set, event or permission, a missing guard or timeout, a changed or third job (another ref, upload path or step, a dead ERROR check), workflow env, continue-on-error, a cancelling or shared group gives one"
     test: "cargo test -p pforge-integration-tests --lib"
     if_fails: "the published book can come from another ref, or from a build that dropped its settings"

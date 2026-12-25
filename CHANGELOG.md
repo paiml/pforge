@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 **Changed**
 
 - The jobs this repository defines for our runners use a cargo folder of their own, not a shared one (#69).
+- The workflow tests want each `CARGO_HOME` line appended to `$GITHUB_ENV` and not unset, and pin both book jobs; a book run of another ref no longer shares the group of `main` (#69, #40).
 - The test of the workflows now pins the shared CI call and its events, refuses a
   workflow-level `env` and a job `gate` does not need, and lists the actions a
   scheduled workflow may use (#32). A scheduled workflow may also name no secret,

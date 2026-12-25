@@ -11,9 +11,11 @@ on:
 permissions:
   contents: read
 
-# One deployment at a time, and a running one is never cancelled.
+# One deployment of main at a time, and a running one is never cancelled. A run of
+# another ref gets a group of its own: in the shared one it would take the place of
+# main's waiting run, and it deploys nothing.
 concurrency:
-  group: pages
+  group: ${{ github.ref == 'refs/heads/main' && 'pages' || github.run_id }}
   cancel-in-progress: false
 
 jobs:

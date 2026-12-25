@@ -639,22 +639,44 @@ fn set_home(line: &str, home: &str, writes: bool, own: &mut bool, env: &mut bool
     }
 }
 
+/// The lines of `script` without comments, each with whether its output goes to
+/// `$GITHUB_ENV`: by its own redirect, or by the one closing its `{ ... }`.
+fn env_lines(script: &str) -> Vec<(&str, bool)> {
+    let mut block = false;
+    let mut lines: Vec<_> = script
+        .lines()
+        .rev()
+        .map(str::trim)
+        .filter(|line| !line.starts_with('#'))
+        .map(|line| {
+            let to = line.rsplit_once(">>").map(|(_, to)| to.trim());
+            let own = matches!(to, Some("$GITHUB_ENV" | "${GITHUB_ENV}"));
+            if line.starts_with('}') {
+                block = own;
+            }
+            let appended = own || block;
+            block &= line != "{";
+            (line, appended)
+        })
+        .collect();
+    lines.reverse();
+    lines
+}
+
 /// What `step` leaves in `$GITHUB_ENV` is `env`; true if it calls cargo while
 /// CARGO_HOME is not a folder of the job's own.
 fn step_uses_the_shared_home(step: &Value, env: &mut bool) -> bool {
     let script = step["run"].as_str().unwrap_or_default();
     let script = script.replace(['"', '\''], "");
-    // A conditional step may not run, so what it writes does not count.
-    let writes = script.contains("GITHUB_ENV") && step["if"].is_null();
     let mut own = *env && step["env"]["CARGO_HOME"].is_null();
-    for line in script
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.starts_with('#'))
-    {
+    for (line, appended) in env_lines(&script) {
+        // A conditional step may not run, so what it writes does not count.
+        let writes = appended && step["if"].is_null();
         for word in line.split([' ', '\t', ';', '&', '|', '(', ')', '`']) {
             if let Some(home) = word.strip_prefix("CARGO_HOME=") {
                 set_home(line, home, writes, &mut own, env);
+            } else if word == "CARGO_HOME" && line.contains("unset ") {
+                own = false;
             } else if !own && !word.contains('=') && word.rsplit('/').next() == Some("cargo") {
                 return true;
             }
@@ -734,11 +756,26 @@ fn each_cargo_home_rule_fails_on_a_broken_job() {
             set.clone(),
             json!({"run": "cargo build", "env": {"CARGO_HOME": "/x"}}),
         ],
+        // Only printed: what is written is the line, or the block, beside it.
+        vec![
+            run("echo CARGO_HOME=$RUNNER_TEMP/h\necho A=b >> $GITHUB_ENV"),
+            cargo.clone(),
+        ],
+        vec![
+            run("echo CARGO_HOME=$RUNNER_TEMP/h\n{\n  echo A=b\n} >> $GITHUB_ENV"),
+            cargo.clone(),
+        ],
+        // Taken away again before the call.
+        vec![set.clone(), run("unset CARGO_HOME\ncargo build")],
     ];
-    for steps in broken {
-        assert!(reported("self-hosted", &steps), "not reported: {steps:?}");
-    }
+    let missed: Vec<_> = broken
+        .iter()
+        .filter(|steps| !reported("self-hosted", steps))
+        .collect();
+    assert!(missed.is_empty(), "not reported: {missed:?}");
+    let block = "{\n  echo \"CARGO_HOME=$RUNNER_TEMP/h\"\n} >> \"$GITHUB_ENV\"";
     let good = [
+        vec![run(block), cargo.clone()],
         vec![set, cargo.clone()],
         vec![run("export CARGO_HOME=\"$RUNNER_TEMP/h\"\ncargo build")],
         vec![run("# cargo\necho CARGO_TARGET_DIR=$RUNNER_TEMP/cargo")],
@@ -751,22 +788,50 @@ fn each_cargo_home_rule_fails_on_a_broken_job() {
 }
 
 const BOOK: &str = include_str!("../../../.github/workflows/book.yml");
-const BOOK_ACTIONS: [&str; 4] = [
-    "actions/checkout",
-    "actions/configure-pages",
-    "actions/upload-pages-artifact",
-    "actions/deploy-pages",
-];
-/// mdbook can print an error and exit 0, so the build step looks for one.
-const ERROR_CHECK: &str = r#"2>&1 | tee "$log"
-if grep -q '^ERROR' "$log"; then
-  echo "::error::mdbook printed an error"
-  exit 1
-fi
+/// Both jobs of `book.yml`, pinned whole like `gate`: what a step checks out,
+/// runs and uploads is what gets published.
+const BOOK_BUILD: &str = r#"
+name: Build the book
+if: github.repository == 'paiml/pforge'
+runs-on: [self-hosted, clean-room, tier2, X64]
+timeout-minutes: 30
+steps:
+  - uses: actions/checkout@v5
+    with: {persist-credentials: false}
+  - name: Isolate the cargo home
+    run: echo "CARGO_HOME=$RUNNER_TEMP/book-${{ github.run_id }}-home" >> "$GITHUB_ENV"
+  - name: Install mdbook
+    run: >-
+      cargo install mdbook --version 0.5.2 --locked
+      --root "$RUNNER_TEMP/mdbook-${{ github.run_id }}"
+      --target-dir "$RUNNER_TEMP/mdbook-target-${{ github.run_id }}"
+  - name: Build
+    run: |
+      set -euo pipefail
+      log="$RUNNER_TEMP/mdbook-${{ github.run_id }}.log"
+      "$RUNNER_TEMP/mdbook-${{ github.run_id }}/bin/mdbook" build pforge-book \
+        -d "$RUNNER_TEMP/book-${{ github.run_id }}" 2>&1 | tee "$log"
+      if grep -q '^ERROR' "$log"; then
+        echo "::error::mdbook printed an error"
+        exit 1
+      fi
+  - uses: actions/upload-pages-artifact@v5
+    with:
+      path: ${{ runner.temp }}/book-${{ github.run_id }}
+"#;
+const BOOK_DEPLOY: &str = r#"
+needs: build
+name: Deploy to GitHub Pages
+if: github.repository == 'paiml/pforge' && github.ref == 'refs/heads/main'
+runs-on: [self-hosted, clean-room, tier2, X64]
+timeout-minutes: 15
+permissions: {pages: write, id-token: write}
+environment: {name: github-pages, url: "${{ steps.deployment.outputs.page_url }}"}
+steps: [{uses: actions/configure-pages@v6}, {uses: actions/deploy-pages@v5, id: deployment}]
 "#;
 
-/// `book.yml` deploys, so its events, job guards, job permissions and actions
-/// differ from a scheduled workflow's. The other scheduled rules hold.
+/// `book.yml` deploys. Its events and concurrency are its own, its two jobs are
+/// pinned, and the other scheduled rules hold.
 fn book_violations(yaml: &str) -> Vec<String> {
     let doc: Value = serde_yaml::from_str(yaml).expect("book.yml is YAML");
     let mut bad = scheduled_violations(yaml);
@@ -774,35 +839,17 @@ fn book_violations(yaml: &str) -> Vec<String> {
     bad.retain(|v| !differs.contains(&v.as_str()) && v != "an action that is not allowed");
     let events = "push: {branches: [main], paths: ['pforge-book/**', .github/workflows/book.yml]}\nworkflow_dispatch:";
     pinned(&mut bad, &doc["on"], events, "other events");
-    let one = "{group: pages, cancel-in-progress: false}";
+    // Only main shares a group: a run of another ref must not replace one of main's.
+    let one = "group: ${{ github.ref == 'refs/heads/main' && 'pages' || github.run_id }}\ncancel-in-progress: false";
     pinned(&mut bad, &doc["concurrency"], one, "concurrency");
-    let main = format!("{THIS_REPO} && github.ref == 'refs/heads/main'");
-    let deploy = "{pages: write, id-token: write}";
-    for (name, guard, permissions) in [("build", THIS_REPO, "~"), ("deploy", &main, deploy)] {
-        let job = &doc["jobs"][name];
-        check(&mut bad, job["if"].as_str() == Some(guard), "no guard");
-        pinned(
-            &mut bad,
-            &job["permissions"],
-            permissions,
-            "job permissions",
-        );
-    }
-    for (_, job) in doc["jobs"].as_mapping().expect("jobs") {
-        for step in job["steps"].as_sequence().into_iter().flatten() {
-            let action = step["uses"].as_str().and_then(|u| u.split('@').next());
-            let allowed = action.is_none_or(|a| BOOK_ACTIONS.contains(&a));
-            check(&mut bad, allowed, "an action that is not on the list");
-        }
+    let plain = doc["env"].is_null() && doc["defaults"].is_null();
+    check(&mut bad, plain, "workflow env or defaults");
+    for (name, pin) in [("build", BOOK_BUILD), ("deploy", BOOK_DEPLOY)] {
+        let what = format!("{name}: differs from the pinned job");
+        pinned(&mut bad, &doc["jobs"][name], pin, &what);
     }
     let two = doc["jobs"].as_mapping().is_some_and(|j| j.len() == 2);
     check(&mut bad, two, "another job");
-    let steps = doc["jobs"]["build"]["steps"].as_sequence();
-    let checked = steps.into_iter().flatten().any(|s| {
-        let run = s["run"].as_str().unwrap_or_default();
-        run.starts_with("set -euo pipefail\n") && run.ends_with(ERROR_CHECK) && s["if"].is_null()
-    });
-    check(&mut bad, checked, "no ERROR check");
     bad
 }
 
@@ -825,9 +872,9 @@ fn each_book_rule_fails_on_a_broken_workflow() {
         (
             "      pages: write",
             "      actions: write\n      pages: write",
-            "job permissions",
+            "deploy: differs",
         ),
-        (" && github.ref == 'refs/heads/main'", "", "no guard"),
+        (" && github.ref == 'refs/heads/main'", "", "deploy: differs"),
         (
             "cancel-in-progress: false",
             "cancel-in-progress: true",
@@ -842,18 +889,34 @@ fn each_book_rule_fails_on_a_broken_workflow() {
         (
             "actions/deploy-pages",
             "peaceiris/actions-gh-pages",
-            "an action that is not on the list",
+            "deploy: differs",
         ),
         (
             "if grep -q '^ERROR'",
             "if false && grep -q '^ERROR'",
-            "no ERROR check",
+            "build: differs",
         ),
-        ("set -euo pipefail", "set -eu", "no ERROR check"),
+        ("set -euo pipefail", "set -eu", "build: differs"),
         (
             "  deploy:",
             "  x:\n    permissions: write-all\n    runs-on: [self-hosted, clean-room, tier2, X64]\n    timeout-minutes: 5\n  deploy:",
             "another job",
+        ),
+        (
+            "${{ github.ref == 'refs/heads/main' && 'pages' || github.run_id }}",
+            "pages",
+            "concurrency",
+        ),
+        ("\njobs:", "\nenv: {A: b}\njobs:", "env or defaults"),
+        (
+            "persist-credentials: false",
+            "persist-credentials: false\n          ref: other-branch",
+            "build: differs",
+        ),
+        (
+            "path: ${{ runner.temp }}/book-${{ github.run_id }}",
+            "path: pforge-book/book",
+            "build: differs",
         ),
     ];
     let mut missed = Vec::new();

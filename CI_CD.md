@@ -22,8 +22,8 @@ The jobs of `ci.yml`:
 - `non-lib-tests`: binary, integration and doc tests of the other crates, and a build of a project written by `pforge new`.
 - `gate`: the required check; it is green only if the three above are.
 
-**Everything below is an older plan, not a description of the workflows.** There is no
-build matrix, coverage threshold, mutation job, benchmark job or dependency review.
+**Everything below is an older plan, not a description of the workflows.** Apart from the
+feature sets of `feature-matrix`, there is no build matrix, coverage threshold, mutation job, benchmark job or dependency review.
 
 ---
 

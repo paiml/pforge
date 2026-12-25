@@ -86,6 +86,9 @@ pforge build
 ./target/debug/my-server
 ```
 
+Until `pforge-runtime` 0.2.4 is on crates.io, a project made by a `pforge`
+installed from this source does not compile; one made by the released `pforge` does.
+
 For a new handler, write it in `src/handlers/`, register it in `src/main.rs`,
 and declare a tool with the same name in `pforge.yaml`.
 
