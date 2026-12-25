@@ -44,7 +44,7 @@ jobs:
     runs-on: ${{ (startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository) && fromJSON('["ubuntu-latest"]') || fromJSON('["self-hosted","gate-light"]') }}
     timeout-minutes: 5
     permissions: {}
-    needs: [ci, feature-matrix]
+    needs: [ci, feature-matrix, non-lib-tests]
     if: always()
     steps:
       - name: Refuse a fork head (skipped is not passing)
@@ -61,6 +61,10 @@ jobs:
           fi
           if [ "${{ needs.feature-matrix.result }}" != "success" ]; then
             echo "feature-matrix failed: ${{ needs.feature-matrix.result }}"
+            exit 1
+          fi
+          if [ "${{ needs.non-lib-tests.result }}" != "success" ]; then
+            echo "non-lib-tests failed: ${{ needs.non-lib-tests.result }}"
             exit 1
           fi
           echo "ci passed"
@@ -166,3 +170,36 @@ jobs:
             exit 1
           fi
           echo "minimal build excludes reqwest, as http-handlers being optional requires"
+
+  # What neither the shared jobs nor the matrix run, such as doc and ignored tests (paiml/pforge#22).
+  non-lib-tests:
+    # Same fork guard as the shared jobs. The gate needs success, so a skip is red.
+    if: ${{ !startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, clean-room, tier2, X64]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      # Named `fm-` so that the clean-up of feature-matrix removes what a run leaves.
+      - name: Isolate the target dir
+        run: echo "CARGO_TARGET_DIR=${RUNNER_TEMP}/fm-${{ github.run_id }}-nlt" >> "$GITHUB_ENV"
+      # Skipped by name, kept for local use: the first four run whatever `pmat`
+      # a runner has, and pass without one; the fifth cannot fail; the sixth
+      # looks for a local git hook, which a checkout never has.
+      - name: binary and integration tests
+        run: >-
+          cargo test --workspace --exclude pforge-runtime --bins --test '*' --no-fail-fast
+          -- --exact
+          --skip test_pmat_quality_gate_exists
+          --skip test_complexity_enforcement
+          --skip test_satd_detection
+          --skip test_tdg_score
+          --skip test_coverage_tracking
+          --skip test_pre_commit_hook_exists
+      - name: doc tests
+        run: cargo test --workspace --exclude pforge-runtime --doc --no-fail-fast
+      - name: the generated project builds and serves
+        run: cargo test -p pforge-cli --test e2e_scaffold_t -- --ignored

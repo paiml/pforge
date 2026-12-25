@@ -10,6 +10,7 @@ metadata:
     - "https://github.com/paiml/pforge/issues/21"
     - "https://github.com/paiml/pforge/issues/52"
     - "https://github.com/paiml/pforge/issues/32"
+    - "https://github.com/paiml/pforge/issues/22"
   kind: schema
 equations:
   runner_labels:
@@ -28,12 +29,14 @@ equations:
       - "Keys are compared as written: GitHub's published parsers match them by case and refuse two that differ only in case"
       - "on equals the pinned events and branch filters"
       - "Every job except gate is in gate.needs: gate is the only required check, so a job it does not need could fail and the change still merge"
+      - "non-lib-tests equals the job pinned in the test: the binary, integration and doc tests of every crate but pforge-runtime, less the tests it names with --skip, and the ignored test of the generated project"
+      - "feature-matrix runs cargo test -p pforge-runtime with no target filter, which is why non-lib-tests excludes that crate"
 falsification_tests:
   - id: FALSIFY-CIRUN-001
     rule: "workflow shape"
-    prediction: "ci.yml has no violation; a changed gate, another label set, a missing guard, a second reusable call, another input, continue-on-error, defaults, env, another event, a job gate does not need, a missing feature-matrix or a hosted runner gives one"
+    prediction: "ci.yml has no violation; a changed gate, another label set, a missing guard, a second reusable call, another input, continue-on-error, defaults, env, another event, a job gate does not need, a missing feature-matrix or non-lib-tests, a changed test command or a hosted runner gives one"
     test: "cargo test -p pforge-integration-tests --lib"
-    if_fails: "ci.yml can schedule a job on an ARM or hosted runner, or run fork code"
+    if_fails: "ci.yml can schedule a job other than gate on an ARM runner, any job on a hosted one, or run fork code"
   - id: FALSIFY-CIRUN-002
     rule: "scheduled workflows: the four labels, a timeout, this repository only, contents read, no sudo, only actions/checkout, actions/cache and actions/upload-artifact, no continue-on-error, no secret or token named, no publishing command (a list of names, not a proof)"
     prediction: "nightly.yml and fuzz.yml have no violation; another label set, trigger or permission, a missing timeout or guard, sudo, any other action, continue-on-error, a secret or token in any form or cargo publish, gh release, git push or git tag gives one"

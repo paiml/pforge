@@ -42,39 +42,13 @@ fn write_fixture(dir: &std::path::Path) -> std::path::PathBuf {
     path
 }
 
-/// Path to the `pforge` binary built by this workspace.
-///
-/// `CARGO_BIN_EXE_` is not available here — that env var is only set for the
-/// crate that declares the binary — so it is located relative to this test
-/// executable, which cargo places in the same target profile directory.
-fn pforge_bin() -> std::path::PathBuf {
-    let mut p = std::env::current_exe().expect("test exe path");
-    p.pop(); // deps/
-    if p.ends_with("deps") {
-        p.pop();
-    }
-    p.join("pforge")
-}
-
 struct Session {
     child: std::process::Child,
 }
 
 impl Session {
-    fn start(config: &std::path::Path) -> Option<Self> {
-        let bin = pforge_bin();
-        if !bin.exists() {
-            // The binary is built by `cargo test --workspace`, but a filtered
-            // run of just this crate may not have produced it. Say so rather
-            // than pass silently — a test that cannot run is not a test that
-            // passed.
-            eprintln!(
-                "SKIP: {} not built; run `cargo build -p pforge-cli` first",
-                bin.display()
-            );
-            return None;
-        }
-        let child = Command::new(bin)
+    fn start(config: &std::path::Path) -> Self {
+        let child = Command::new(env!("CARGO_BIN_EXE_pforge"))
             .arg("serve")
             .arg("--config")
             .arg(config)
@@ -83,7 +57,7 @@ impl Session {
             .stderr(Stdio::piped())
             .spawn()
             .expect("spawn pforge serve");
-        Some(Self { child })
+        Self { child }
     }
 
     /// Write one JSON-RPC frame, then read frames until one carries `id`.
@@ -165,9 +139,7 @@ fn init_frame() -> String {
 fn stdout_carries_only_jsonrpc() {
     let dir = tempfile::tempdir().expect("tempdir");
     let cfg = write_fixture(dir.path());
-    let Some(mut session) = Session::start(&cfg) else {
-        return;
-    };
+    let mut session = Session::start(&cfg);
     std::thread::sleep(Duration::from_millis(300));
 
     match session.request(&init_frame(), 1) {
@@ -203,9 +175,7 @@ fn stdout_carries_only_jsonrpc() {
 fn declared_tool_is_advertised_over_the_protocol() {
     let dir = tempfile::tempdir().expect("tempdir");
     let cfg = write_fixture(dir.path());
-    let Some(mut session) = Session::start(&cfg) else {
-        return;
-    };
+    let mut session = Session::start(&cfg);
     std::thread::sleep(Duration::from_millis(300));
 
     session

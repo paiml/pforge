@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scheduled workflow may use (#32). A scheduled workflow may also name no secret,
   run no publishing command and continue past no failure, so a fuzzing crash now
   fails its job and uploads the crash files.
+- CI now runs the binary, integration and doc tests, and the test that builds a project `pforge new`
+  wrote, with the workspace's `Cargo.lock` versions; `gate` requires them (#22). The wire protocol
+  tests moved to `pforge-cli`, where cargo always builds the binary they start; before, they skipped
+  silently when they did not find it, as happens with Rust 1.100.
 
 ## [0.2.3] - 2026-12-25
 
