@@ -20,6 +20,9 @@ cargo install --path crates/pforge-cli
 pforge --version
 ```
 
+Until `pforge-runtime` 0.2.4 is on crates.io, a project made by a `pforge`
+installed from this source does not compile; one made by the released `pforge` does.
+
 ## Updating
 
 ```bash
