@@ -4,7 +4,11 @@
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::process::{Child, ExitStatus};
 use std::process::{Command, Stdio};
+#[cfg(unix)]
+use std::time::{Duration, Instant};
 
 fn scaffold(name: &str) -> (tempfile::TempDir, PathBuf) {
     let root = tempfile::tempdir().expect("temp dir");
@@ -161,6 +165,127 @@ fn generated_project_builds_against_this_workspace_and_serves_a_native_tool() {
 
     let target =
         std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| project.join("target"), PathBuf::from);
-    let server = Command::new(target.join("debug/scaffold-proof"));
+    let binary = target.join("debug/scaffold-proof");
+    let server = Command::new(&binary);
     assert_eq!(call_every_tool(server, &project), ["greet", "hello"]);
+    #[cfg(unix)]
+    stop_signals_end_the_running_tool(&binary, &project);
+}
+
+/// A tool that starts a child, reports both pids and waits.
+#[cfg(unix)]
+const SLOW_TOOL: &str = r#"forge: {name: scaffold-proof, version: 0.1.0, transport: stdio}
+tools:
+  - type: cli
+    name: slow
+    description: "Sleep"
+    command: sh
+    args: ["-c", "sleep 41 & echo $$ $! > pids.tmp; mv pids.tmp pids; wait"]
+"#;
+
+#[cfg(unix)]
+const SLOW_CALL: [&str; 3] = [
+    r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"e2e","version":"1"}}}"#,
+    r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+    r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"slow","arguments":{}}}"#,
+];
+
+/// A zombie has stopped running; only its parent's `wait` is outstanding.
+#[cfg(unix)]
+fn running(pid: &str) -> bool {
+    let out = Command::new("ps").args(["-o", "stat=", "-p", pid]).output();
+    let stat = String::from_utf8(out.expect("ps").stdout).expect("ps output");
+    !stat.trim().is_empty() && !stat.trim().starts_with('Z')
+}
+
+/// `kill -s <signal> <pid>`; a pid already gone is not an error.
+#[cfg(unix)]
+fn kill(signal: &str, pid: &str) {
+    let script = format!("kill -s {signal} {pid} 2>/dev/null");
+    let _ = Command::new("sh").args(["-c", &script]).status();
+}
+
+/// Start the built server with `signal` not ignored and `slow` running.
+/// Returns the server and the pids of the tool and its child.
+#[cfg(unix)]
+fn start_slow_call(binary: &Path, project: &Path, signal: i32) -> (Child, Vec<String>) {
+    use std::os::unix::process::CommandExt;
+
+    let _ = std::fs::remove_file(project.join("pids"));
+    let mut command = Command::new(binary);
+    command.current_dir(project).stdout(Stdio::null());
+    command.stdin(Stdio::piped());
+    // However this run was started (`nohup`), the signal is not ignored.
+    // SAFETY: between fork and exec this only calls `signal`.
+    unsafe {
+        command.pre_exec(move || {
+            libc::signal(signal, libc::SIG_DFL);
+            Ok(())
+        });
+    }
+    let mut server = command.spawn().expect("server must spawn");
+    // `wait` would close it, and EOF would stop the server by itself.
+    let stdin = server.stdin.as_mut().expect("stdin");
+    for message in SLOW_CALL {
+        writeln!(stdin, "{message}").expect("write");
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !project.join("pids").exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let pids = std::fs::read_to_string(project.join("pids")).unwrap_or_else(|e| {
+        let _ = server.kill();
+        let _ = server.wait();
+        panic!("the tool never reported its pids: {e}");
+    });
+    (server, pids.split_whitespace().map(String::from).collect())
+}
+
+/// Wait 5 s at most for the server to end and `pids` to stop. Returns how the
+/// server ended and what was left, after killing it.
+#[cfg(unix)]
+fn wait_for_all(mut server: Child, pids: &[String]) -> (Option<ExitStatus>, Vec<&String>) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let (status, left) = loop {
+        // Not `wait`, which closes stdin.
+        let status = server.try_wait().expect("try_wait");
+        let left: Vec<&String> = pids.iter().filter(|p| running(p)).collect();
+        if (status.is_some() && left.is_empty()) || Instant::now() >= deadline {
+            break (status, left);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    // A failing run leaves nothing behind.
+    for pid in &left {
+        kill("KILL", pid);
+    }
+    let _ = server.kill();
+    let _ = server.wait();
+    (status, left)
+}
+
+#[cfg(unix)]
+fn stop_signals_end_the_running_tool(binary: &Path, project: &Path) {
+    use std::os::unix::process::ExitStatusExt;
+
+    std::fs::write(project.join("pforge.yaml"), SLOW_TOOL).expect("pforge.yaml");
+    for (name, number) in [
+        ("INT", libc::SIGINT),
+        ("TERM", libc::SIGTERM),
+        ("HUP", libc::SIGHUP),
+    ] {
+        let (server, pids) = start_slow_call(binary, project, number);
+        assert!(
+            pids.len() == 2 && pids.iter().all(|p| running(p)),
+            "{pids:?}"
+        );
+        kill(name, &server.id().to_string());
+        let (status, left) = wait_for_all(server, &pids);
+        assert!(
+            left.is_empty(),
+            "SIG{name}: still running after 5 s: {left:?}"
+        );
+        let ended_by = status.and_then(|s| s.signal());
+        assert_eq!(ended_by, Some(number), "SIG{name}: {status:?}");
+    }
 }
