@@ -69,71 +69,33 @@ jobs:
           fi
           echo "ci passed"
 
-  # pforge declares sse, websocket, http-handlers and persistence optional, but
-  # until 2026-08-20 nothing ever BUILT a configuration other than the default,
-  # so all four were optional in name only: `--no-default-features` did not
-  # compile at all (paiml/pforge#10). The defect was invisible for the crate's
-  # whole life because the only configuration anyone exercised was the one where
-  # everything is on.
-  #
-  # A feature matrix that is never run drifts back immediately, so this job is
-  # the guard, not the one-time fix.
+  # pforge declares sse, websocket, http-handlers and persistence optional. Until
+  # something built them off, `--no-default-features` did not compile at all
+  # (paiml/pforge#10), and an unbuilt feature set drifts back: this job is the
+  # guard. It is one job, so that the dependencies of all the sets are fetched
+  # and built once (#22).
   feature-matrix:
     # Same fork guard as the shared jobs: fork code never runs on these seats.
     # The gate needs this job to succeed, so a skip is still red.
     if: ${{ !startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: [self-hosted, clean-room, tier2, X64]
-    strategy:
-      fail-fast: false
-      # Seven legs at once each hold a runner slot on a SHARED 16-runner fleet
-      # and each compiles pforge-runtime from scratch. Measured 2026-08-20 while
-      # this matrix ran: intel went to load 123 on 32 cores with 18 runner
-      # workers, and every other repo's jobs queued behind it. fail-fast stays
-      # off — the whole point is knowing WHICH configuration broke — so the cap
-      # bounds the burst instead.
-      max-parallel: 3
-      matrix:
-        features:
-          - "--no-default-features"
-          - ""
-          - "--all-features"
-          # Each optional feature alone, so a missing cfg on ONE of them cannot
-          # hide behind a sibling that happens to pull in the same import.
-          - "--no-default-features --features sse"
-          - "--no-default-features --features websocket"
-          - "--no-default-features --features http-handlers"
-          - "--no-default-features --features persistence"
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
 
-      # A runner may give its jobs one shared target dir, and seven matrix legs
-      # writing one target dir race each other. Give each leg its own under the
-      # per-job temp.
+      # A target dir and a cargo home of our own: a runner may give its jobs one
+      # shared target dir, and another job can rewrite the shared cargo home
+      # mid-build (#69). Keyed by run: RUNNER_TEMP is per runner, and the
+      # clean-up of a cancelled run has deleted the build of the next one there.
       #
       # Set here rather than in job-level `env:` because the `runner` context is
       # not available there — using it silently makes the whole workflow file
       # invalid, which GitHub reports as a run with zero jobs and no log rather
       # than as a syntax error.
-      - name: Isolate this leg's target dir and cargo home
-        # Keyed by RUN and by LEG, not just by runner. The cargo home too: another
-        # job can rewrite the shared one mid-build (#69).
-        #
-        # The first version used ${RUNNER_TEMP}/feature-matrix. RUNNER_TEMP is
-        # per-RUNNER, not per-run, and GitHub wipes it between jobs — so with
-        # cancel-in-progress on this workflow, a superseded run's post-job
-        # cleanup deletes the directory while the NEW run is mid-compile on that
-        # same runner. Observed 2026-08-21 on runner-10:
-        #
-        #   error: could not parse/generate dep info at:
-        #     .../_work/_temp/feature-matrix/debug/deps/futures_io-….d
-        #   Caused by: No such file or directory (os error 2)
-        #
-        # Same shape as aprender#1693, where per-PR target dirs collided under
-        # rapid pushes and had to be deepened to per-run. github.run_id makes it
-        # unique per run; job-index separates the concurrent legs.
+      - name: Isolate the target dir and the cargo home
         run: |
-          echo "CARGO_TARGET_DIR=${RUNNER_TEMP}/fm-${{ github.run_id }}-${{ strategy.job-index }}" >> "$GITHUB_ENV"
-          echo "CARGO_HOME=${RUNNER_TEMP}/fm-${{ github.run_id }}-${{ strategy.job-index }}-home" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=${RUNNER_TEMP}/fm-${{ github.run_id }}" >> "$GITHUB_ENV"
+          echo "CARGO_HOME=${RUNNER_TEMP}/fm-${{ github.run_id }}-home" >> "$GITHUB_ENV"
 
       # RUNNER_TEMP is cleaned between jobs, but a cancelled run can leave one
       # behind. Reclaim anything older than a day so this cannot accrete on a
@@ -156,22 +118,52 @@ jobs:
       #
       # So a workspace-level feature matrix is not a weaker guard here — it is
       # a green check that cannot fail for the reason it exists.
-      - name: clippy ${{ matrix.features }}
-        run: cargo clippy -p pforge-runtime --all-targets ${{ matrix.features }} -- -D warnings
-      - name: test ${{ matrix.features }}
-        run: cargo test -p pforge-runtime ${{ matrix.features }}
-
-      # Probe the instrument: the minimal build must actually EXCLUDE the
-      # optional modules. If a future refactor makes http unconditional again,
-      # the steps above would still pass while silently protecting nothing.
-      - name: minimal build must not contain the optional handlers
-        if: matrix.features == '--no-default-features'
+      #
+      # Each optional feature is also built alone, so a missing cfg on ONE of
+      # them cannot hide behind a sibling that pulls in the same import. The
+      # empty entry is the default set. `$features` is unquoted on purpose: an
+      # entry is split into its words, and the empty one gives no argument.
+      #
+      # A red command does not stop the others; the job ends red for any.
+      #
+      # The look at the tree probes the instrument: the minimal build must
+      # actually EXCLUDE the optional modules. If a refactor makes http
+      # unconditional again, the builds still pass while protecting nothing.
+      - name: clippy and test each feature set
         run: |
-          if cargo tree -p pforge-runtime --no-default-features -e normal 2>/dev/null | grep -q reqwest; then
-            echo "::error::reqwest is present in the minimal build — http-handlers is not really optional"
-            exit 1
+          bad=0
+          ran=0
+          for features in \
+            "--no-default-features" \
+            "" \
+            "--all-features" \
+            "--no-default-features --features sse" \
+            "--no-default-features --features websocket" \
+            "--no-default-features --features http-handlers" \
+            "--no-default-features --features persistence"
+          do
+            ran=$((ran + 1))
+            echo "::group::features: ${features:-default}"
+            cargo clippy -p pforge-runtime --all-targets $features -- -D warnings ||
+              { echo "::error::clippy failed, features: ${features:-default}"; bad=1; }
+            cargo test -p pforge-runtime $features ||
+              { echo "::error::test failed, features: ${features:-default}"; bad=1; }
+            echo "::endgroup::"
+          done
+          if [ "$ran" -ne 7 ]; then
+            echo "::error::$ran feature sets ran, not 7"
+            bad=1
           fi
-          echo "minimal build excludes reqwest, as http-handlers being optional requires"
+          if ! tree=$(cargo tree -p pforge-runtime --no-default-features -e normal); then
+            echo "::error::cargo tree failed, so the minimal build was not looked at"
+            bad=1
+          elif [[ $tree == *reqwest* ]]; then
+            echo "::error::reqwest is present in the minimal build — http-handlers is not really optional"
+            bad=1
+          else
+            echo "minimal build excludes reqwest, as http-handlers being optional requires"
+          fi
+          exit "$bad"
 
   # What neither the shared jobs nor the matrix run, such as doc and ignored tests (paiml/pforge#22).
   non-lib-tests:

@@ -18,7 +18,7 @@ The binary that `nightly.yml` builds needs glibc 2.39 or newer (#48). The `night
 The jobs of `ci.yml`:
 
 - `ci`: the shared workflow `sovereign-ci.yml` of `paiml/.github` (library tests, lint, coverage, security).
-- `feature-matrix`: clippy and tests of `pforge-runtime` with seven feature sets.
+- `feature-matrix`: one job that runs clippy and tests of `pforge-runtime` with seven feature sets, one after the other.
 - `non-lib-tests`: binary, integration and doc tests of the other crates, and a build of a project written by `pforge new`.
 - `gate`: the required check; it is green only if the three above are.
 

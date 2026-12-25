@@ -66,6 +66,58 @@ steps:
     run: cargo test -p pforge-cli --test e2e_scaffold_t -- --ignored
 "#;
 
+/// Pinned whole too: a feature set or a command changed here is a check that
+/// stops running. `non-lib-tests` excludes pforge-runtime, so this job must run
+/// all of its tests.
+const MATRIX: &str = r#"
+if: ${{ !startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository }}
+runs-on: [self-hosted, clean-room, tier2, X64]
+timeout-minutes: 60
+steps:
+  - uses: actions/checkout@v5
+  - name: Isolate the target dir and the cargo home
+    run: |
+      echo "CARGO_TARGET_DIR=${RUNNER_TEMP}/fm-${{ github.run_id }}" >> "$GITHUB_ENV"
+      echo "CARGO_HOME=${RUNNER_TEMP}/fm-${{ github.run_id }}-home" >> "$GITHUB_ENV"
+  - name: Reap stale feature-matrix target dirs
+    run: find "${RUNNER_TEMP}" -maxdepth 1 -name 'fm-*' -type d -mtime +1 -exec rm -rf {} + 2>/dev/null || true
+  - name: clippy and test each feature set
+    run: |
+      bad=0
+      ran=0
+      for features in \
+        "--no-default-features" \
+        "" \
+        "--all-features" \
+        "--no-default-features --features sse" \
+        "--no-default-features --features websocket" \
+        "--no-default-features --features http-handlers" \
+        "--no-default-features --features persistence"
+      do
+        ran=$((ran + 1))
+        echo "::group::features: ${features:-default}"
+        cargo clippy -p pforge-runtime --all-targets $features -- -D warnings ||
+          { echo "::error::clippy failed, features: ${features:-default}"; bad=1; }
+        cargo test -p pforge-runtime $features ||
+          { echo "::error::test failed, features: ${features:-default}"; bad=1; }
+        echo "::endgroup::"
+      done
+      if [ "$ran" -ne 7 ]; then
+        echo "::error::$ran feature sets ran, not 7"
+        bad=1
+      fi
+      if ! tree=$(cargo tree -p pforge-runtime --no-default-features -e normal); then
+        echo "::error::cargo tree failed, so the minimal build was not looked at"
+        bad=1
+      elif [[ $tree == *reqwest* ]]; then
+        echo "::error::reqwest is present in the minimal build — http-handlers is not really optional"
+        bad=1
+      else
+        echo "minimal build excludes reqwest, as http-handlers being optional requires"
+      fi
+      exit "$bad"
+"#;
+
 /// The whole `ci` job, the call of the shared workflow. One input more or less
 /// changes what CI runs, so a change to the call is a change here too.
 const CI_JOB: &str = r#"
@@ -175,21 +227,6 @@ fn other_jobs(bad: &mut Vec<String>, jobs: &Value) {
     );
 }
 
-/// `non-lib-tests` excludes pforge-runtime, so the matrix must run all its tests.
-fn matrix_runs_runtime_tests(bad: &mut Vec<String>, matrix: &Value) {
-    let all = "cargo test -p pforge-runtime ${{ matrix.features }}";
-    let runs = matrix["steps"].as_sequence().is_some_and(|steps| {
-        steps
-            .iter()
-            .any(|s| s["run"].as_str() == Some(all) && s["if"].is_null())
-    });
-    check(
-        bad,
-        runs,
-        "feature-matrix: does not run every pforge-runtime test",
-    );
-}
-
 /// Parsed YAML against a pinned copy, so comments and layout are free.
 fn pinned(bad: &mut Vec<String>, found: &Value, pin: &str, what: &str) {
     let pin: Value = serde_yaml::from_str(pin).expect("the pin is YAML");
@@ -243,7 +280,12 @@ fn violations(yaml: &str) -> Vec<String> {
         NON_LIB,
         "non-lib-tests: differs from the pinned job",
     );
-    matrix_runs_runtime_tests(&mut bad, &jobs["feature-matrix"]);
+    pinned(
+        &mut bad,
+        &jobs["feature-matrix"],
+        MATRIX,
+        "feature-matrix: differs from the pinned job",
+    );
     pinned(&mut bad, &doc["on"], EVENTS, "on: not the pinned events");
     forbidden_keys(&mut bad, &doc);
     hosted_names(&mut bad, doc);
@@ -261,6 +303,7 @@ fn each_rule_fails_on_a_broken_ci_yml() {
     const GATE_DIFFERS: &str = "gate: differs from the pinned job";
     const COE: &str = "continue-on-error is set";
     const NON_LIB_DIFFERS: &str = "non-lib-tests: differs from the pinned job";
+    const MATRIX_DIFFERS: &str = "feature-matrix: differs from the pinned job";
     let cases = [
         // The shared call.
         (
@@ -457,11 +500,20 @@ fn each_rule_fails_on_a_broken_ci_yml() {
             "non-lib-tests failed: ${{ needs.non-lib-tests.result }}\"\n            exit 0",
             GATE_DIFFERS,
         ),
+        // The one matrix job (#22).
         (
-            "run: cargo test -p pforge-runtime ${{",
-            "run: cargo test -p pforge-runtime --lib ${{",
-            "feature-matrix: does not run every pforge-runtime test",
+            "cargo test -p pforge-runtime $features",
+            "cargo test -p pforge-runtime --lib $features",
+            MATRIX_DIFFERS,
         ),
+        ("            \"--all-features\" \\\n", "", MATRIX_DIFFERS),
+        ("\"--all-features\"", "\"--no-run\"", MATRIX_DIFFERS),
+        (
+            "cargo test -p pforge-runtime $features",
+            "cargo test -p pforge-runtime $features || true",
+            MATRIX_DIFFERS,
+        ),
+        ("exit \"$bad\"", "", MATRIX_DIFFERS),
     ];
     let mut missed = Vec::new();
     for (from, to, message) in cases {
@@ -808,6 +860,10 @@ fn each_cargo_home_rule_fails_on_a_broken_job() {
     }
     assert!(reported("${{ matrix.os }}", std::slice::from_ref(&cargo)));
     assert!(!reported("ubuntu-latest", &[cargo]));
+    // The rule reads the cargo calls of the loop in `feature-matrix`.
+    let bare = CI.replacen("}}-home\" >> \"$GITHUB_ENV\"", "}}-home\"", 1);
+    let job = "ci.yml: feature-matrix: cargo without its own CARGO_HOME";
+    assert_eq!(shared_home_jobs("ci.yml", &bare), [job]);
 }
 
 const BOOK: &str = include_str!("../../../.github/workflows/book.yml");

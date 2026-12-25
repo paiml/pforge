@@ -1,5 +1,5 @@
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
   created: "2026-12-22"
   author: pforge
   description: >-
@@ -32,11 +32,11 @@ equations:
       - "on equals the pinned events and branch filters"
       - "Every job except gate is in gate.needs: gate is the only required check, so a job it does not need could fail and the change still merge"
       - "non-lib-tests equals the job pinned in the test: the binary, integration and doc tests of every crate but pforge-runtime, less the tests it names with --skip, and the ignored test of the generated project"
-      - "feature-matrix runs cargo test -p pforge-runtime with no target filter, which is why non-lib-tests excludes that crate"
+      - "feature-matrix equals the job pinned in the test: one job that runs clippy and the tests of pforge-runtime with each of seven feature sets, with no target filter (why non-lib-tests excludes that crate), and ends red if any of those commands or the look for reqwest in the minimal build failed"
 falsification_tests:
   - id: FALSIFY-CIRUN-001
     rule: "workflow shape"
-    prediction: "ci.yml has no violation; a changed gate, another label set, a missing guard, a second reusable call, another input, continue-on-error, defaults, env, another event, a job gate does not need, a missing feature-matrix or non-lib-tests, a changed test command or a hosted runner gives one"
+    prediction: "ci.yml has no violation; a changed gate, another label set, a missing guard, a second reusable call, another input, continue-on-error, defaults, env, another event, a job gate does not need, a missing or changed feature-matrix or non-lib-tests, or a hosted runner gives one"
     test: "cargo test -p pforge-integration-tests --lib"
     if_fails: "ci.yml can schedule a job other than gate on an ARM runner, any job on a hosted one, or run fork code"
   - id: FALSIFY-CIRUN-002
