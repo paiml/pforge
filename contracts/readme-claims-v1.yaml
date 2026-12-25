@@ -10,14 +10,16 @@ metadata:
 equations:
   readme_claims:
     formula: "forall r in READMES: claims(r) subset of facts(repo)"
-    domain: "r in {crates/pforge-cli/README.md}"
+    domain: "r in {crates/pforge-cli/README.md, README.md above its handler types}"
     codomain: "bool"
     invariants:
       - "a `pforge <word>` in code names a variant of the CLI's Commands enum"
+      - "a relative link, a repository URL or a top-level folder path in r exists"
+      - "the quick start of README.md shows the pforge.yaml that `pforge new` writes"
 
 falsification_tests:
   - id: FALSIFY-README-001
-    rule: "no unknown subcommand"
+    rule: "no unknown subcommand, no missing path, the scaffold as written"
     prediction: "naming `pforge test` in the CLI README fails the test"
     test: "cargo test -p pforge-integration-tests --lib readme"
     if_fails: "a README names a command that does not exist"
