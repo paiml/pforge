@@ -1,0 +1,72 @@
+name: Book
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'pforge-book/**'
+      - '.github/workflows/book.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time, and a running one is never cancelled.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the book
+    if: github.repository == 'paiml/pforge'
+    runs-on: [self-hosted, clean-room, tier2, X64]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      # mdbook is not on the runners and their $HOME is shared: it goes into this
+      # run's own folder, with a cargo home and a target dir of its own.
+      - name: Isolate the cargo home
+        run: echo "CARGO_HOME=$RUNNER_TEMP/book-${{ github.run_id }}-home" >> "$GITHUB_ENV"
+
+      - name: Install mdbook
+        run: >-
+          cargo install mdbook --version 0.5.2 --locked
+          --root "$RUNNER_TEMP/mdbook-${{ github.run_id }}"
+          --target-dir "$RUNNER_TEMP/mdbook-target-${{ github.run_id }}"
+
+      # After some errors mdbook drops the settings, builds and still exits 0.
+      - name: Build
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/mdbook-${{ github.run_id }}.log"
+          "$RUNNER_TEMP/mdbook-${{ github.run_id }}/bin/mdbook" build pforge-book \
+            -d "$RUNNER_TEMP/book-${{ github.run_id }}" 2>&1 | tee "$log"
+          if grep -q '^ERROR' "$log"; then
+            echo "::error::mdbook printed an error"
+            exit 1
+          fi
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/book-${{ github.run_id }}
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    if: github.repository == 'paiml/pforge' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, clean-room, tier2, X64]
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v6
+      - uses: actions/deploy-pages@v5
+        id: deployment

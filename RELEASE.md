@@ -25,6 +25,7 @@ pforge follows [Semantic Versioning 2.0.0](https://semver.org/).
 
 A release is the crates on crates.io and their API docs on docs.rs. No workflow
 builds release binaries or creates a GitHub release.
+The [book](https://paiml.github.io/pforge) follows `main`, not the release: read the page back after a release.
 
 ---
 

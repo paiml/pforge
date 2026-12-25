@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wrote, with the workspace's `Cargo.lock` versions; `gate` requires them (#22). The wire protocol
   tests moved to `pforge-cli`, where cargo always builds the binary they start; before, they skipped
   silently when they did not find it, as happens with Rust 1.100.
+- A workflow builds the book with mdbook 0.5.2 and deploys it to GitHub Pages
+  from `main` (#40). `book.toml` drops the settings that version refuses.
 
 **Removed**
 
