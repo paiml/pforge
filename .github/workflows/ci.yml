@@ -114,8 +114,9 @@ jobs:
       # not available there — using it silently makes the whole workflow file
       # invalid, which GitHub reports as a run with zero jobs and no log rather
       # than as a syntax error.
-      - name: Isolate this leg's target dir
-        # Keyed by RUN and by LEG, not just by runner.
+      - name: Isolate this leg's target dir and cargo home
+        # Keyed by RUN and by LEG, not just by runner. The cargo home too: another
+        # job can rewrite the shared one mid-build (#69).
         #
         # The first version used ${RUNNER_TEMP}/feature-matrix. RUNNER_TEMP is
         # per-RUNNER, not per-run, and GitHub wipes it between jobs — so with
@@ -132,6 +133,7 @@ jobs:
         # unique per run; job-index separates the concurrent legs.
         run: |
           echo "CARGO_TARGET_DIR=${RUNNER_TEMP}/fm-${{ github.run_id }}-${{ strategy.job-index }}" >> "$GITHUB_ENV"
+          echo "CARGO_HOME=${RUNNER_TEMP}/fm-${{ github.run_id }}-${{ strategy.job-index }}-home" >> "$GITHUB_ENV"
 
       # RUNNER_TEMP is cleaned between jobs, but a cancelled run can leave one
       # behind. Reclaim anything older than a day so this cannot accrete on a
@@ -184,8 +186,10 @@ jobs:
         with:
           persist-credentials: false
       # Named `fm-` so that the clean-up of feature-matrix removes what a run leaves.
-      - name: Isolate the target dir
-        run: echo "CARGO_TARGET_DIR=${RUNNER_TEMP}/fm-${{ github.run_id }}-nlt" >> "$GITHUB_ENV"
+      - name: Isolate the target dir and the cargo home
+        run: |
+          echo "CARGO_TARGET_DIR=${RUNNER_TEMP}/fm-${{ github.run_id }}-nlt" >> "$GITHUB_ENV"
+          echo "CARGO_HOME=${RUNNER_TEMP}/fm-${{ github.run_id }}-nlt-home" >> "$GITHUB_ENV"
       # Skipped by name, kept for local use: the first four run whatever `pmat`
       # a runner has, and pass without one; the fifth cannot fail; the sixth
       # looks for a local git hook, which a checkout never has.

@@ -746,6 +746,6 @@ fn each_cargo_home_rule_fails_on_a_broken_job() {
     for steps in good {
         assert!(!reported("self-hosted", &steps), "reported: {steps:?}");
     }
-    assert!(reported("${{ matrix.os }}", &[cargo.clone()]));
+    assert!(reported("${{ matrix.os }}", std::slice::from_ref(&cargo)));
     assert!(!reported("ubuntu-latest", &[cargo]));
 }
