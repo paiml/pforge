@@ -60,6 +60,10 @@ impl Repo {
         let mut command = Command::new(program);
         command
             .current_dir(self.path("work"))
+            // Inside a git hook these name the real repository.
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
             .env("PATH", format!("{}:{path}", self.path("bin").display()))
             .env("STUB", self.0.path())
             .env("CARGO_REGISTRY_TOKEN", "from-the-environment")
@@ -90,6 +94,18 @@ impl Repo {
     fn refused(&self, rows: Option<&str>, args: &[&str]) {
         let (ok, text) = self.release(rows, args);
         assert!(!ok && text.contains("REFUSE:"), "{rows:?} {args:?}: {text}");
+    }
+}
+
+#[test]
+fn commands_take_no_repository_from_the_environment() {
+    // Not `Repo::new`, which runs git: nothing is started here.
+    let command = Repo(tempfile::tempdir().unwrap()).command("git");
+    for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+        let removed = command
+            .get_envs()
+            .any(|(key, value)| key == name && value.is_none());
+        assert!(removed, "{name} is not removed");
     }
 }
 

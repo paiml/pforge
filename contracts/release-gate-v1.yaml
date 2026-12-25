@@ -57,3 +57,8 @@ falsification_tests:
     prediction: "no cargo publish without a green tagged HEAD or a clear lookup; order, skip and stop hold; no bridge"
     test: "cargo test -p pforge-integration-tests --lib"
     if_fails: "crates can be published from a commit that was never green"
+  - id: FALSIFY-RELGATE-005
+    rule: "the tests of this contract start their commands without GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE"
+    prediction: "the command they build removes all three"
+    test: "cargo test -p pforge-integration-tests --lib"
+    if_fails: "run inside a git hook, the tests change the real repository"
