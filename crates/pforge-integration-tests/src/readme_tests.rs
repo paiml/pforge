@@ -115,12 +115,12 @@ fn missing_paths(text: &str, folder: &str) -> Vec<String> {
     named
 }
 
-/// The part of the root README that is checked: everything above the handler types.
-fn root_start() -> &'static str {
-    ROOT_README
-        .split("\n## Handler Types")
-        .next()
-        .unwrap_or_default()
+/// The `native` tool entry a README asks the reader to add.
+fn native_entry(text: &str) -> &str {
+    let rest = text
+        .split_once("  - type: native\n")
+        .map_or("", |(_, rest)| rest);
+    rest.split_once("```").map_or("", |(body, _)| body)
 }
 
 /// A file `pforge new my-server` writes, from its template.
@@ -153,14 +153,14 @@ fn unknown_subcommand_is_reported_inline_and_fenced() {
 #[test]
 fn quick_start_shows_what_pforge_new_writes() {
     let parse = |t: &str| serde_yaml::from_str::<serde_yaml::Value>(t).expect("YAML");
-    let shown = first_block(root_start(), "yaml");
+    let shown = first_block(ROOT_README, "yaml");
     assert_eq!(parse(shown), parse(&scaffold("pforge.yaml.template")));
-    assert_eq!(unknown_subcommands(root_start()), Vec::<&str>::new());
+    assert_eq!(unknown_subcommands(ROOT_README), Vec::<&str>::new());
 }
 
 #[test]
 fn corrected_text_names_only_real_paths() {
-    let readmes = [("crates/pforge-cli", CLI_README), ("", root_start())];
+    let readmes = [("crates/pforge-cli", CLI_README), ("", ROOT_README)];
     for (folder, text) in readmes {
         assert_eq!(missing_paths(text, folder), Vec::<String>::new());
     }
@@ -172,4 +172,22 @@ fn missing_path_is_reported_in_links_urls_and_code() {
     assert_eq!(missing_paths(text, ""), ["no-a", "no-b", "crates/no-c"]);
     let real = "[a](LICENSE) [b](https://example.com/x) `src/handlers/`";
     assert_eq!(missing_paths(real, ""), Vec::<String>::new());
+}
+
+#[test]
+fn readmes_show_the_greet_tool_pforge_new_prepares() {
+    let entry = native_entry(ROOT_README);
+    assert!(entry.contains("name: greet\n"), "no greet entry");
+    assert_eq!(entry, native_entry(CLI_README));
+    let handler = scaffold("src/handlers/greet.rs.template");
+    assert_eq!(first_block(CLI_README, "rust"), handler);
+    let main = scaffold("src/main.rs.template");
+    assert!(main.contains(r#".register("greet", handlers::greet::GreetHandler)"#));
+}
+
+#[test]
+fn subcommand_names_follow_clap() {
+    let source =
+        "enum Commands {\n    New {\n        name: String,\n    },\n    DryRun,\n}\n    Later,\n";
+    assert_eq!(subcommands(source), ["new", "dry-run"]);
 }
