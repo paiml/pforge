@@ -6,14 +6,17 @@ metadata:
   description: >
     Lifetime of the processes a `cli` tool starts, on Unix. No tool process
     outlives an abandoned call: a timeout, the MCP client going away, or the
-    server being told to stop.
+    server being told to stop. A program that embeds the runtime gets the last
+    only from run_until_stopped(), not from McpServer::run() alone.
   references:
   - 'https://github.com/paiml/pforge/issues/18'
   - 'crates/pforge-runtime/src/handlers/cli.rs — CliHandler::execute()'
+  - 'crates/pforge-runtime/src/shutdown.rs — run_until_stopped()'
 equations:
   abandoned_call:
     formula: |
       abandoned(call) => no running process in group(call) within 5 s
+      stop signals: under `pforge serve`, `dev` or run_until_stopped() only
     domain: call in {timeout, stdin EOF, client killed, unignored SIGINT/TERM/HUP}
     codomain: process group of the tool is empty
     invariants:
@@ -34,7 +37,7 @@ falsification_tests:
 - id: FALSIFY-TPL-001
   rule: abandoned calls leave no process
   prediction: tool and grandchild are gone within 5 s
-  test: cargo test -p pforge-runtime lifecycle && cargo test -p pforge-cli --test e2e_mcp_orphan_t
+  test: cargo test -p pforge-runtime && cargo test -p pforge-cli --test e2e_mcp_orphan_t
   if_fails: the tool was not killed as a group, or the runtime did not drop the call
 - id: FALSIFY-TPL-002
   rule: tool stdin is empty

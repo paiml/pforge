@@ -1932,6 +1932,7 @@ dependencies = [
  "async-trait",
  "criterion",
  "dashmap",
+ "libc",
  "mockito",
  "pforge-config",
  "pmcp",

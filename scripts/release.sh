@@ -1,12 +1,82 @@
 #!/bin/bash
-# pforge Release Script
-# Automates version bumping and release tagging
+# pforge Release Script. Contract: contracts/release-gate-v1.yaml
 #
 # Usage:
-#   ./scripts/release.sh <version>
-#   ./scripts/release.sh 0.2.0
+#   ./scripts/release.sh X.Y.Z          bump, test, commit (open a pull request)
+#   ./scripts/release.sh tag X.Y.Z      tag origin/main once its gate is green
+#   ./scripts/release.sh publish X.Y.Z  publish the tagged commit to crates.io
+#   ./scripts/release.sh check <sha>    is `gate` green on this commit?
 
 set -e
+
+refuse() { echo "REFUSE: $*"; exit 1; }
+
+check_gate() {
+    local rows slug status conclusion seen=""
+    [[ "$1" =~ ^[0-9a-f]{40}$ ]] || refuse "not a full commit sha: '$1'"
+    rows=$(gh api --paginate "repos/paiml/pforge/commits/$1/check-runs?check_name=gate&filter=latest&per_page=100" \
+        --jq '.check_runs[] | "\(.app.slug) \(.status) \(.conclusion)"') || refuse "cannot read the check runs of $1"
+    while read -r slug status conclusion; do
+        [ "$slug" = github-actions ] || continue
+        [ "$status $conclusion" = "completed success" ] || refuse "gate on $1 is $status $conclusion"
+        seen=yes
+    done <<<"$rows"
+    [ -n "$seen" ] || refuse "no gate run from github-actions on $1"
+    echo "gate is green on $1"
+}
+
+require_release() {
+    local dirty found
+    dirty=$(git status --porcelain) || refuse "cannot read the working directory"
+    [ -z "$dirty" ] || refuse "working directory not clean"
+    found=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+    [ "$found" = "$1" ] || refuse "Cargo.toml has version '$found', not $1"
+}
+
+tag_release() {
+    local head tagged
+    require_release "$1"
+    git fetch -q --tags origin || refuse "cannot fetch origin"
+    head=$(git rev-parse HEAD)
+    [ "$head" = "$(git rev-parse refs/remotes/origin/main)" ] || refuse "HEAD is not origin/main"
+    check_gate "$head"
+    if tagged=$(git rev-parse -q --verify "refs/tags/v$1^{commit}"); then
+        [ "$tagged" = "$head" ] || refuse "tag v$1 is on another commit"
+        echo "tag v$1 already exists on HEAD"
+    else
+        git tag -a "v$1" -m "Release v$1"
+        echo "tag v$1 created"
+    fi
+    echo "Run a clean-room build of the tagged commit before publishing."
+    echo "Then: git push origin v$1 && ./scripts/release.sh publish $1"
+}
+
+# Dependency order. pforge-integration-tests and the examples are publish = false.
+# pforge-bridge is left out, as in publish-mcp.yml: publishing it is its own decision.
+# The token comes from the credentials file of cargo only, the versions from Cargo.lock.
+publish_release() {
+    local head pkg code
+    require_release "$1"
+    head=$(git rev-parse HEAD)
+    [ "$(git rev-parse -q --verify "refs/tags/v$1^{commit}")" = "$head" ] || refuse "HEAD is not the commit of tag v$1"
+    check_gate "$head"
+    for pkg in pforge-config pforge-macro pforge-runtime pforge-codegen pforge-cli; do
+        code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 -A pforge-release \
+            "https://crates.io/api/v1/crates/$pkg/$1") || code=000
+        case "$code" in
+            200) echo "skip $pkg $1 (already on crates.io)" ;;
+            404) env -u CARGO_REGISTRY_TOKEN cargo publish --locked -p "$pkg" ||
+                refuse "cargo publish -p $pkg failed, stopping" ;;
+            *) refuse "crates.io lookup of $pkg $1 failed (HTTP $code), stopping" ;;
+        esac
+    done
+}
+
+case "$1" in
+    check) check_gate "$2"; exit 0 ;;
+    tag) tag_release "$2"; exit 0 ;;
+    publish) publish_release "$2"; exit 0 ;;
+esac
 
 # Colors for output
 RED='\033[0;31m'
@@ -45,10 +115,10 @@ if [ -n "$(git status --porcelain)" ]; then
     exit 1
 fi
 
-# Check if on main branch
+# The bump goes through a pull request, so ask before committing on main
 CURRENT_BRANCH=$(git branch --show-current)
-if [ "$CURRENT_BRANCH" != "main" ]; then
-    echo -e "${YELLOW}Warning: Not on main branch (current: $CURRENT_BRANCH)${NC}"
+if [ "$CURRENT_BRANCH" = "main" ]; then
+    echo -e "${YELLOW}Warning: on main; a release commit goes through a pull request${NC}"
     read -p "Continue anyway? (y/N) " -n 1 -r
     echo
     if [[ ! $REPLY =~ ^[Yy]$ ]]; then
@@ -94,9 +164,8 @@ echo ""
 
 # Run quality gates
 echo -e "${YELLOW}→${NC} Running quality gates..."
-if cargo clippy --all-targets --all-features --quiet -- -D warnings 2>&1 | grep -q "warning:"; then
-    echo -e "${RED}✗${NC} Clippy warnings found"
-    cargo clippy --all-targets --all-features -- -D warnings
+if ! cargo clippy --all-targets --all-features --quiet -- -D warnings; then
+    echo -e "${RED}✗${NC} Clippy failed"
     exit 1
 fi
 echo -e "${GREEN}✓${NC} Clippy passed"
@@ -124,36 +193,5 @@ for the release. All quality gates have passed.
 echo -e "${GREEN}✓${NC} Release commit created"
 echo ""
 
-# Create git tag
-echo -e "${YELLOW}→${NC} Creating git tag v$NEW_VERSION..."
-git tag -a "v$NEW_VERSION" -m "Release v$NEW_VERSION
-
-pforge v$NEW_VERSION
-
-See GitHub release notes for full changelog and installation instructions.
-
-🤖 Generated with release script"
-
-echo -e "${GREEN}✓${NC} Tag v$NEW_VERSION created"
-echo ""
-
-# Summary
-echo -e "${GREEN}╔═══════════════════════════════════════╗${NC}"
-echo -e "${GREEN}║   Release Preparation Complete!      ║${NC}"
-echo -e "${GREEN}╚═══════════════════════════════════════╝${NC}"
-echo ""
-echo "Version: $NEW_VERSION"
-echo "Tag: v$NEW_VERSION"
-echo ""
-echo "Next steps:"
-echo "  1. Review changes: git show HEAD"
-echo "  2. Push commit: git push origin $CURRENT_BRANCH"
-echo "  3. Push tag: git push origin v$NEW_VERSION"
-echo ""
-echo "The GitHub Actions release workflow will automatically:"
-echo "  - Run quality gates"
-echo "  - Build binaries for all platforms"
-echo "  - Create GitHub release with changelog"
-echo "  - Publish to crates.io"
-echo ""
-echo -e "${YELLOW}Note: You can also trigger a manual release via GitHub Actions${NC}"
+echo "No tag was made. Next: push this branch, open a pull request and merge it,"
+echo "then on the merged main: ./scripts/release.sh tag $NEW_VERSION"
