@@ -199,6 +199,10 @@ impl McpServer {
     }
 
     /// Run the MCP server using pmcp protocol implementation
+    ///
+    /// It handles no signals, so a program with its own handling keeps it.
+    /// Without any, Ctrl-C ends the program and a running `cli` tool carries on:
+    /// [`run_until_stopped`](crate::run_until_stopped) stops the tool too.
     pub async fn run(&self) -> Result<()> {
         eprintln!(
             "Starting MCP server: {} v{}",
