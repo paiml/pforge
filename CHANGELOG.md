@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Changed**
 
+- The published crates declare fewer dependencies: `pforge-codegen` without `syn`, `quote`, `proc-macro2`, `serde`;
+  `pforge-config` without `url`; `pforge-macro` without any; `pforge-cli` without `pforge-codegen` and a direct `notify`.
+  `tokio`'s `test-util` is a dev-dependency now; the published crates no longer ask for it.
 - The jobs this repository defines for our runners use a cargo folder of their own, not a shared one (#69).
 - `feature-matrix` is one CI job that runs its seven feature sets in turn with one target dir and one cargo home, not seven jobs that each fetch and build every dependency; a failing `cargo tree` there is now red (#22).
 - The workflow tests want each `CARGO_HOME` line appended to `$GITHUB_ENV` and not unset, and pin both book jobs; a book run of another ref no longer shares the group of `main` (#69, #40).

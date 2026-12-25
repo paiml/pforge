@@ -5,10 +5,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
-[dependencies]
+[dev-dependencies]
 pforge-runtime = { workspace = true }
 pforge-config = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
 serde_yaml = { workspace = true }
 tokio = { workspace = true }

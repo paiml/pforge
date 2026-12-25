@@ -25,12 +25,10 @@ path = "src/main.rs"
 [dependencies]
 pforge-runtime = { workspace = true }
 pforge-config = { workspace = true }
-pforge-codegen = { workspace = true }
 
 anyhow = { workspace = true }
 clap = { version = "4.6", features = ["derive"] }
 tokio = { workspace = true }
-notify = "8.2"
 notify-debouncer-mini = "0.7"
 
 [target.'cfg(unix)'.dev-dependencies]

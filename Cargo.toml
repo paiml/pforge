@@ -32,7 +32,7 @@ serde_json = "1.0"
 serde_yaml = "0.9"
 thiserror = "2.0"
 anyhow = "1.0"
-tokio = { version = "1.53", features = ["full", "test-util"] }
+tokio = { version = "1.53", features = ["full"] }
 async-trait = "0.1"
 
 # Testing dependencies
@@ -45,8 +45,6 @@ aprender-db = { version = "0.63", default-features = false }
 # Internal crates
 pforge-runtime = { path = "crates/pforge-runtime", version = "0.2.3" }
 pforge-config = { path = "crates/pforge-config", version = "0.2.3" }
-pforge-codegen = { path = "crates/pforge-codegen", version = "0.2.3" }
-pforge-macro = { path = "crates/pforge-macro", version = "0.2.3" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

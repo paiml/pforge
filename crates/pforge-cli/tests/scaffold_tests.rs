@@ -117,20 +117,6 @@ fn red_test_cli_crate_has_clap_dependency() {
 }
 
 #[test]
-fn red_test_codegen_crate_has_syn_quote() {
-    // Expected: ✅ PASS - Already configured
-    let root = workspace_root();
-    let cargo_toml = std::fs::read_to_string(root.join("crates/pforge-codegen/Cargo.toml"))
-        .expect("Should read codegen Cargo.toml");
-
-    assert!(cargo_toml.contains("syn"), "Codegen should depend on syn");
-    assert!(
-        cargo_toml.contains("quote"),
-        "Codegen should depend on quote"
-    );
-}
-
-#[test]
 fn red_test_project_templates_exist() {
     // Expected: ✅ PASS - Templates exist
     let root = workspace_root();

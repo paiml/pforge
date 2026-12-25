@@ -3,20 +3,19 @@
 //! This crate provides a stable C ABI for calling Rust handlers from other languages.
 //! It enables zero-copy parameter passing and preserves type safety across language boundaries.
 
-use once_cell::sync::OnceCell;
 use pforge_runtime::HandlerRegistry;
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int};
 use std::slice;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use tokio::runtime::Runtime;
 use tokio::sync::RwLock;
 
 /// Global handler registry for FFI access
-static GLOBAL_REGISTRY: OnceCell<Arc<RwLock<HandlerRegistry>>> = OnceCell::new();
+static GLOBAL_REGISTRY: OnceLock<Arc<RwLock<HandlerRegistry>>> = OnceLock::new();
 
 /// Global tokio runtime for async operations
-static RUNTIME: OnceCell<Runtime> = OnceCell::new();
+static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 
 /// Initialize the runtime (called once)
 fn get_runtime() -> &'static Runtime {

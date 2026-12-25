@@ -1834,11 +1834,8 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 name = "pforge-bridge"
 version = "0.2.3"
 dependencies = [
- "once_cell",
  "pforge-runtime",
- "serde",
  "serde_json",
- "tempfile",
  "tokio",
 ]
 
@@ -1849,9 +1846,7 @@ dependencies = [
  "anyhow",
  "clap",
  "libc",
- "notify",
  "notify-debouncer-mini",
- "pforge-codegen",
  "pforge-config",
  "pforge-runtime",
  "serde_json",
@@ -1864,13 +1859,8 @@ name = "pforge-codegen"
 version = "0.2.3"
 dependencies = [
  "pforge-config",
- "proc-macro2",
- "quote",
  "rustc-hash",
- "serde",
  "serde_json",
- "syn 2.0.119",
- "tempfile",
  "thiserror",
 ]
 
@@ -1878,14 +1868,11 @@ dependencies = [
 name = "pforge-config"
 version = "0.2.3"
 dependencies = [
- "proptest",
  "rustc-hash",
  "serde",
  "serde_json",
  "serde_yaml",
- "tempfile",
  "thiserror",
- "url",
 ]
 
 [[package]]
@@ -1896,7 +1883,6 @@ dependencies = [
  "pforge-runtime",
  "schemars",
  "serde",
- "serde_json",
  "tokio",
 ]
 
@@ -1908,7 +1894,6 @@ dependencies = [
  "pforge-runtime",
  "proptest",
  "rustc-hash",
- "serde",
  "serde_json",
  "serde_yaml",
  "tempfile",
@@ -1918,11 +1903,6 @@ dependencies = [
 [[package]]
 name = "pforge-macro"
 version = "0.2.3"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
 
 [[package]]
 name = "pforge-runtime"
@@ -1936,7 +1916,6 @@ dependencies = [
  "mockito",
  "pforge-config",
  "pmcp",
- "proptest",
  "rand 0.10.2",
  "regex",
  "reqwest",
