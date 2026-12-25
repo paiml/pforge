@@ -207,6 +207,22 @@ mod tests {
     use pforge_config::*;
     use rustc_hash::FxHashMap;
 
+    /// A stdio configuration that holds just `tool`.
+    fn config_with(tool: ToolDef) -> ForgeConfig {
+        ForgeConfig {
+            forge: ForgeMetadata {
+                name: "test".to_string(),
+                version: "1.0.0".to_string(),
+                transport: TransportType::Stdio,
+                optimization: OptimizationLevel::Debug,
+            },
+            tools: vec![tool],
+            resources: vec![],
+            prompts: vec![],
+            state: None,
+        }
+    }
+
     #[test]
     fn test_to_pascal_case() {
         assert_eq!(to_pascal_case("hello_world"), "HelloWorld");
@@ -280,29 +296,18 @@ mod tests {
 
     #[test]
     fn test_generate_handler_registration_native() {
-        let config = ForgeConfig {
-            forge: ForgeMetadata {
-                name: "test".to_string(),
-                version: "1.0.0".to_string(),
-                transport: TransportType::Stdio,
-                optimization: OptimizationLevel::Debug,
+        let config = config_with(ToolDef::Native {
+            name: "test_tool".to_string(),
+            description: "Test".to_string(),
+            handler: HandlerRef {
+                path: "handlers::test_handler".to_string(),
+                inline: None,
             },
-            tools: vec![ToolDef::Native {
-                name: "test_tool".to_string(),
-                description: "Test".to_string(),
-                handler: HandlerRef {
-                    path: "handlers::test_handler".to_string(),
-                    inline: None,
-                },
-                params: ParamSchema {
-                    fields: FxHashMap::default(),
-                },
-                timeout_ms: None,
-            }],
-            resources: vec![],
-            prompts: vec![],
-            state: None,
-        };
+            params: ParamSchema {
+                fields: FxHashMap::default(),
+            },
+            timeout_ms: None,
+        });
 
         let result = generate_handler_registration(&config);
         assert!(result.is_ok());
@@ -313,27 +318,16 @@ mod tests {
 
     #[test]
     fn test_generate_handler_registration_cli() {
-        let config = ForgeConfig {
-            forge: ForgeMetadata {
-                name: "test".to_string(),
-                version: "1.0.0".to_string(),
-                transport: TransportType::Stdio,
-                optimization: OptimizationLevel::Debug,
-            },
-            tools: vec![ToolDef::Cli {
-                name: "cli_tool".to_string(),
-                description: "CLI Test".to_string(),
-                command: "echo".to_string(),
-                args: vec!["hello".to_string()],
-                cwd: None,
-                env: FxHashMap::default(),
-                stream: false,
-                timeout_ms: None,
-            }],
-            resources: vec![],
-            prompts: vec![],
-            state: None,
-        };
+        let config = config_with(ToolDef::Cli {
+            name: "cli_tool".to_string(),
+            description: "CLI Test".to_string(),
+            command: "echo".to_string(),
+            args: vec!["hello".to_string()],
+            cwd: None,
+            env: FxHashMap::default(),
+            stream: false,
+            timeout_ms: None,
+        });
 
         let result = generate_handler_registration(&config);
         assert!(result.is_ok());
@@ -345,26 +339,15 @@ mod tests {
 
     #[test]
     fn test_generate_handler_registration_http() {
-        let config = ForgeConfig {
-            forge: ForgeMetadata {
-                name: "test".to_string(),
-                version: "1.0.0".to_string(),
-                transport: TransportType::Stdio,
-                optimization: OptimizationLevel::Debug,
-            },
-            tools: vec![ToolDef::Http {
-                name: "http_tool".to_string(),
-                description: "HTTP Test".to_string(),
-                endpoint: "https://api.example.com".to_string(),
-                method: HttpMethod::Get,
-                headers: FxHashMap::default(),
-                auth: None,
-                timeout_ms: None,
-            }],
-            resources: vec![],
-            prompts: vec![],
-            state: None,
-        };
+        let config = config_with(ToolDef::Http {
+            name: "http_tool".to_string(),
+            description: "HTTP Test".to_string(),
+            endpoint: "https://api.example.com".to_string(),
+            method: HttpMethod::Get,
+            headers: FxHashMap::default(),
+            auth: None,
+            timeout_ms: None,
+        });
 
         let result = generate_handler_registration(&config);
         assert!(result.is_ok());
@@ -376,37 +359,26 @@ mod tests {
 
     #[test]
     fn test_generate_handler_registration_pipeline() {
-        let config = ForgeConfig {
-            forge: ForgeMetadata {
-                name: "test".to_string(),
-                version: "1.0.0".to_string(),
-                transport: TransportType::Stdio,
-                optimization: OptimizationLevel::Debug,
-            },
-            tools: vec![ToolDef::Pipeline {
-                name: "pipeline_tool".to_string(),
-                description: "Pipeline Test".to_string(),
-                steps: vec![
-                    pforge_config::PipelineStep {
-                        tool: "step1".to_string(),
-                        input: Some(serde_json::json!({"key": "value"})),
-                        output_var: Some("result".to_string()),
-                        condition: None,
-                        error_policy: pforge_config::ErrorPolicy::FailFast,
-                    },
-                    pforge_config::PipelineStep {
-                        tool: "step2".to_string(),
-                        input: None,
-                        output_var: None,
-                        condition: Some("result".to_string()),
-                        error_policy: pforge_config::ErrorPolicy::Continue,
-                    },
-                ],
-            }],
-            resources: vec![],
-            prompts: vec![],
-            state: None,
-        };
+        let config = config_with(ToolDef::Pipeline {
+            name: "pipeline_tool".to_string(),
+            description: "Pipeline Test".to_string(),
+            steps: vec![
+                pforge_config::PipelineStep {
+                    tool: "step1".to_string(),
+                    input: Some(serde_json::json!({"key": "value"})),
+                    output_var: Some("result".to_string()),
+                    condition: None,
+                    error_policy: pforge_config::ErrorPolicy::FailFast,
+                },
+                pforge_config::PipelineStep {
+                    tool: "step2".to_string(),
+                    input: None,
+                    output_var: None,
+                    condition: Some("result".to_string()),
+                    error_policy: pforge_config::ErrorPolicy::Continue,
+                },
+            ],
+        });
 
         let result = generate_handler_registration(&config);
         assert!(result.is_ok());

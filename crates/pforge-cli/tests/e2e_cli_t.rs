@@ -89,6 +89,16 @@ fn version_flag_reports_the_crate_version() {
 }
 
 #[test]
+fn short_version_flag_also_works() {
+    let out = bin().arg("-V").output().expect("-V must run");
+    assert!(
+        out.status.success(),
+        "`pforge -V` failed: clap provides both forms together.\nstderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
 fn unknown_subcommand_fails_loudly() {
     let out = bin()
         .arg("definitely-not-a-subcommand")

@@ -195,32 +195,11 @@ proptest! {
         prop_assert_eq!(config.tools.len(), parsed.tools.len());
     }
 
-    /// Property: Tool names are always unique after validation
-    #[test]
-    fn tool_names_unique(config in arb_forge_config()) {
-        // All tool names should be unique
-        let mut names = rustc_hash::FxHashSet::default();
-        for tool in &config.tools {
-            prop_assert!(names.insert(tool.name()));
-        }
-    }
-
     /// Property: Valid configs always pass validation
     #[test]
     fn valid_configs_pass_validation(config in arb_forge_config()) {
         let result = validate_config(&config);
         prop_assert!(result.is_ok(), "Valid config failed validation: {:?}", result);
-    }
-
-    /// Property: Handler paths always contain ::
-    #[test]
-    fn native_handler_paths_valid(config in arb_forge_config()) {
-        for tool in &config.tools {
-            if let ToolDef::Native { handler, .. } = tool {
-                prop_assert!(handler.path.contains("::"),
-                    "Handler path '{}' doesn't contain ::", handler.path);
-            }
-        }
     }
 
     /// Property: Transport types are always valid

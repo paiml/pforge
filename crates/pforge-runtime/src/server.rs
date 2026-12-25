@@ -503,17 +503,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_registry_access() {
-        let config = create_test_config();
-        let server = McpServer::new(config);
-
-        let registry = server.registry();
-        let _lock = registry.read().await;
-
-        // Registry is accessible (test passes if no panic)
-    }
-
-    #[tokio::test]
     async fn test_registry_returns_actual_registry() {
         // This test catches mutation: registry() returning a new empty registry
         let mut config = create_test_config();

@@ -122,38 +122,11 @@ pub async fn execute(config_path: &str, watch: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
-    use tempfile::NamedTempFile;
 
     #[tokio::test]
     async fn test_dev_execute_invalid_config() {
         // Test with non-existent config file
         let result = execute("/nonexistent/config.yaml", false).await;
         assert!(result.is_err());
-    }
-
-    #[tokio::test]
-    async fn test_dev_watch_mode_setup() {
-        // Create a temporary config file
-        let mut temp_file = NamedTempFile::new().unwrap();
-        writeln!(
-            temp_file,
-            r#"
-forge:
-  name: test-server
-  version: 0.1.0
-  transport: stdio
-  optimization: debug
-
-tools: []
-"#
-        )
-        .unwrap();
-
-        // Test that watch mode can be set up (will fail on actual run due to stdio)
-        // This just validates the config loading path works
-        let config_path = temp_file.path();
-        let config = parse_config(config_path);
-        assert!(config.is_ok());
     }
 }

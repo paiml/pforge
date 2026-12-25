@@ -54,3 +54,6 @@ coverage.json
 # `git add -A` on 2026-08-20 (#9) and took down the nightly binary release for
 # all four target platforms.
 .cargo/config.toml
+
+# mdbook output; the Book workflow builds it from pforge-book/src
+pforge-book/book/

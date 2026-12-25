@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The Homebrew, binary download, Docker, AUR and shell completion instructions
   in `INSTALL.md`; crates.io and source remain.
+- The committed build output of the book (`pforge-book/book`), which nothing read; `book.yml` builds it from the sources.
 
 **Fixed**
 

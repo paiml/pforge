@@ -3,7 +3,7 @@
 //! Every other test in this workspace answers a question one layer below that:
 //! does the YAML parse, does the registry dispatch, does a handler return what
 //! it was given. Those are worth having, but none of them speaks the protocol.
-//! `e2e_test.rs::test_stdio_transport_config`, for instance, deserializes a
+//! `e2e_test.rs::test_complete_server_configuration`, for instance, deserializes a
 //! config and asserts `config.forge.transport == TransportType::Stdio` — it
 //! never constructs a transport.
 //!

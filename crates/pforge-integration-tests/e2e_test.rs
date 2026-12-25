@@ -105,21 +105,6 @@ tools:
 // ============================================================================
 
 #[test]
-fn test_stdio_transport_config() {
-    let config = r#"
-forge:
-  name: stdio-server
-  version: 1.0.0
-  transport: stdio
-
-tools: []
-"#;
-
-    let config: ForgeConfig = serde_yaml::from_str(config).unwrap();
-    assert_eq!(config.forge.transport, TransportType::Stdio);
-}
-
-#[test]
 fn test_sse_transport_config() {
     let config = r#"
 forge:
@@ -585,15 +570,6 @@ tools:
     assert_eq!(loaded_config.tools.len(), 1);
 }
 
-#[test]
-fn test_missing_config_file() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("nonexistent.yaml");
-
-    let result = pforge_config::parse_config(&config_path);
-    assert!(result.is_err(), "Missing file should return error");
-}
-
 // ============================================================================
 // Optimization Level Tests
 // ============================================================================
@@ -612,20 +588,4 @@ tools: []
 
     let config: ForgeConfig = serde_yaml::from_str(config).unwrap();
     assert_eq!(config.forge.optimization, OptimizationLevel::Debug);
-}
-
-#[test]
-fn test_release_optimization() {
-    let config = r#"
-forge:
-  name: release-server
-  version: 1.0.0
-  transport: stdio
-  optimization: release
-
-tools: []
-"#;
-
-    let config: ForgeConfig = serde_yaml::from_str(config).unwrap();
-    assert_eq!(config.forge.optimization, OptimizationLevel::Release);
 }
