@@ -7,10 +7,15 @@
 
 mod handlers;
 
-use pforge_runtime::McpServer;
+use pforge_runtime::{run_until_stopped, McpServer};
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+// A plain `main`: `run_until_stopped` owns the tokio runtime. On SIGINT, SIGTERM
+// or SIGHUP it kills the running command tools, then ends by that signal.
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    run_until_stopped(serve())
+}
+
+async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     let config = pforge_config::parse_config("pforge.yaml".as_ref())?;
     let server = McpServer::new(config);
     server

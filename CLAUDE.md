@@ -330,11 +330,10 @@ state: { ... }      # optional
 2. `make quality-gate` - Full quality gate
 3. `make mutants` - Mutation tests
 4. `make bench-check` - Benchmark regression check
-5. Update `Cargo.toml` version
-6. Update `CHANGELOG.md`
-7. `git tag -a v0.1.0 -m "Release v0.1.0"`
-8. `git push --tags`
-9. Publish crates in order: runtime → codegen → cli
+5. On a branch: `scripts/release.sh X.Y.Z` (bumps, tests and commits; makes no tag), update `CHANGELOG.md`, merge by pull request
+6. `scripts/release.sh check <sha>` - `gate` is green on the merged commit
+7. On the merged `main`: `scripts/release.sh tag X.Y.Z`, then `git push origin vX.Y.Z`
+8. `scripts/release.sh publish X.Y.Z` - order: config, macro, runtime, codegen, cli
 
 ## Documentation
 

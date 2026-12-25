@@ -1,65 +1,29 @@
 # pforge CI/CD Pipeline Documentation
 
-**Last Updated:** 2025-10-03
-**Version:** 0.1.0
-**Status:** Production-Grade CI/CD
+## What runs today
 
----
+Every job runs on self-hosted Linux runners, and those that build or test this code ask for x86_64. Two exceptions run on a GitHub-hosted runner: `publish-mcp.yml`, and the jobs that refuse a pull request from a fork. No job builds or tests on macOS or Windows.
 
-## Executive Summary
+| Workflow | Starts on | What it does |
+|---|---|---|
+| `ci.yml` | push and pull request to `main` or `master`, by hand | the jobs below |
+| `pr-gate.yml` | a pull request is opened or reopened | checks that the author may contribute |
+| `nightly.yml` | 04:00 UTC, by hand | builds `pforge` for Linux x86_64 and keeps it as a workflow artifact; publishes nothing |
+| `fuzz.yml` | 02:00 UTC, by hand | runs the fuzz targets |
+| `book.yml` | push to `main` that changes `pforge-book/` or the workflow, by hand | builds the book and, on `main` only, deploys it to GitHub Pages |
+| `publish-mcp.yml` | an `mcp-v*` tag, by hand | tests, publishes to crates.io (on a tag only) and to the MCP registry; still on a GitHub-hosted runner (#25) |
 
-pforge employs a **comprehensive CI/CD pipeline** with 11 parallel jobs covering testing, security, performance, and quality. All jobs run on every push to main/develop and on pull requests.
+The binary that `nightly.yml` builds needs glibc 2.39 or newer (#48). The `nightly` release of 10 November 2026 on GitHub is old and no longer updated.
 
-### Pipeline Metrics
+The jobs of `ci.yml`:
 
-| Metric | Status | Details |
-|--------|--------|---------|
-| **Total Jobs** | 11 | All automated and parallel where possible |
-| **Platform Coverage** | 3 OS | Ubuntu, macOS, Windows |
-| **Rust Versions** | 2 | stable, beta |
-| **Avg Pipeline Time** | ~15 min | Optimized with caching |
-| **Artifact Retention** | 90 days | Binaries, coverage, benchmarks |
-| **Security Scans** | 3 types | audit, deny, dependency-review |
+- `ci`: the shared workflow `sovereign-ci.yml` of `paiml/.github` (library tests, lint, coverage, security).
+- `feature-matrix`: clippy and tests of `pforge-runtime` with seven feature sets.
+- `non-lib-tests`: binary, integration and doc tests of the other crates, and a build of a project written by `pforge new`.
+- `gate`: the required check; it is green only if the three above are.
 
----
-
-## Pipeline Architecture
-
-### Job Dependency Graph
-
-```
-┌─────────────┐
-│   Push/PR   │
-└──────┬──────┘
-       │
-       ├──────────────┬─────────────┬──────────────┬───────────────┐
-       │              │             │              │               │
-       ▼              ▼             ▼              ▼               ▼
-  ┌────────┐    ┌─────────┐  ┌──────────┐   ┌──────────┐   ┌──────────┐
-  │  Test  │    │   Fmt   │  │  Clippy  │   │  Build   │   │ Coverage │
-  │ Matrix │    │         │  │          │   │  Matrix  │   │          │
-  └────────┘    └─────────┘  └──────────┘   └──────────┘   └──────────┘
-       │              │             │              │               │
-       └──────────────┴─────────────┴──────────────┴───────────────┘
-                                    │
-       ┌────────────────────────────┴────────────────────────────┐
-       │                             │                            │
-       ▼                             ▼                            ▼
-  ┌──────────┐              ┌──────────────┐            ┌────────────┐
-  │ Security │              │ Mutation     │            │ Benchmarks │
-  │  Audit   │              │   Testing    │            │ Regression │
-  └──────────┘              └──────────────┘            └────────────┘
-       │                             │                            │
-       └─────────────────────────────┴────────────────────────────┘
-                                     │
-                             ┌───────┴────────┐
-                             │                │
-                             ▼                ▼
-                     ┌──────────────┐  ┌─────────────┐
-                     │ Dependency   │  │ Supply      │
-                     │   Review     │  │ Chain       │
-                     └──────────────┘  └─────────────┘
-```
+**Everything below is an older plan, not a description of the workflows.** Apart from the
+feature sets of `feature-matrix`, there is no build matrix, coverage threshold, mutation job, benchmark job or dependency review.
 
 ---
 
@@ -67,17 +31,6 @@ pforge employs a **comprehensive CI/CD pipeline** with 11 parallel jobs covering
 
 ### 1. Test Suite (Matrix)
 
-**Platforms:** Ubuntu, macOS, Windows
-**Rust Versions:** stable, beta
-**Purpose:** Cross-platform compatibility verification
-
-```yaml
-runs-on: ${{ matrix.os }}
-strategy:
-  matrix:
-    os: [ubuntu-latest, macos-latest, windows-latest]
-    rust: [stable, beta]
-```
 
 **Tests Run:**
 - Unit tests (all crates)
@@ -93,7 +46,6 @@ strategy:
 
 **Failure Criteria:**
 - Any test failure
-- Any platform/version combination fails
 
 ---
 
@@ -136,15 +88,13 @@ cargo clippy --all-targets --all-features -- -D warnings
 
 ### 4. Build (Matrix)
 
-**Platforms:** Ubuntu, macOS, Windows
-**Purpose:** Ensure release builds succeed on all platforms
 
 ```bash
 cargo build --release --verbose
 ```
 
 **Artifacts Uploaded:**
-- Binary executables (pforge, pforge.exe)
+- Binary executables (pforge)
 - Retention: 90 days
 
 **Runtime:** ~5-7 minutes
@@ -413,10 +363,10 @@ All jobs must pass before merge:
 
 | Job | Required | Can Skip |
 |-----|----------|----------|
-| Test Suite (all platforms) | ✅ Yes | ❌ No |
+| Test Suite | ✅ Yes | ❌ No |
 | Formatting | ✅ Yes | ❌ No |
 | Clippy | ✅ Yes | ❌ No |
-| Build (all platforms) | ✅ Yes | ❌ No |
+| Build | ✅ Yes | ❌ No |
 | Coverage (≥80%) | ✅ Yes | ❌ No |
 | Security Audit | ✅ Yes | ❌ No |
 | Documentation | ✅ Yes | ❌ No |
@@ -447,7 +397,6 @@ All jobs must pass before merge:
 1. **Binary Builds**
    - Path: `target/release/pforge*`
    - Retention: 90 days
-   - Platforms: Ubuntu, macOS, Windows
 
 2. **Coverage Reports**
    - Path: `cobertura.xml`
@@ -703,22 +652,6 @@ All jobs must pass before merge:
 - [cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit)
 - [cargo-tarpaulin](https://github.com/xd009642/tarpaulin)
 - [cargo-mutants](https://github.com/sourcefrog/cargo-mutants)
-
----
-
-## Conclusion
-
-pforge's CI/CD pipeline provides **production-grade quality gates** with:
-
-- ✅ 11 automated jobs (parallel execution)
-- ✅ 3 platform coverage (Linux, macOS, Windows)
-- ✅ 3 security scans (audit, deny, review)
-- ✅ Performance regression prevention
-- ✅ 80% coverage enforcement
-- ✅ Supply chain security
-- ✅ ~15 minute average pipeline time
-
-**All code merged to main is production-ready.**
 
 ---
 

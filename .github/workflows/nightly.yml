@@ -21,7 +21,11 @@ jobs:
       - uses: actions/checkout@v5
 
       # No toolchain action: the runners carry stable, and their $HOME is shared.
-      # The target dir is this run's own, not one a neighbour writes to.
+      # The cargo home and the target dir are this run's own, not ones a neighbour
+      # writes to.
+      - name: Isolate the cargo home
+        run: echo "CARGO_HOME=$RUNNER_TEMP/nightly-${{ github.run_id }}-home" >> "$GITHUB_ENV"
+
       - name: Build
         run: cargo build --release -p pforge-cli --target-dir "$RUNNER_TEMP/nightly-${{ github.run_id }}"
 

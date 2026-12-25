@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Changed**
 
+- The jobs this repository defines for our runners use a cargo folder of their own, not a shared one (#69).
+- The workflow tests want each `CARGO_HOME` line appended to `$GITHUB_ENV` and not unset, and pin both book jobs; a book run of another ref no longer shares the group of `main` (#69, #40).
 - The test of the workflows now pins the shared CI call and its events, refuses a
   workflow-level `env` and a job `gate` does not need, and lists the actions a
   scheduled workflow may use (#32). A scheduled workflow may also name no secret,
@@ -18,12 +20,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wrote, with the workspace's `Cargo.lock` versions; `gate` requires them (#22). The wire protocol
   tests moved to `pforge-cli`, where cargo always builds the binary they start; before, they skipped
   silently when they did not find it, as happens with Rust 1.100.
+- A workflow builds the book with mdbook 0.5.2 and deploys it to GitHub Pages
+  from `main` (#40). `book.toml` drops the settings that version refuses.
+
+**Removed**
+
+- The Homebrew, binary download, Docker, AUR and shell completion instructions
+  in `INSTALL.md`; crates.io and source remain.
 
 **Fixed**
 
 - A program that embeds the runtime gets the signal handling of `pforge serve`
   from `pforge_runtime::run_until_stopped`.
   `McpServer::run` alone still handles no signals (#26).
+- The server `pforge new` writes now ends its running command tools on SIGINT,
+  SIGTERM and SIGHUP (#65). It needs a `pforge-runtime` with `run_until_stopped`,
+  which 0.2.3 does not have: a project written by a `pforge` built from this
+  source does not compile against the registry until the next release is
+  published.
 
 ## [0.2.3] - 2026-12-25
 
