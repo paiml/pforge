@@ -60,10 +60,12 @@ impl Repo {
         let mut command = Command::new(program);
         command
             .current_dir(self.path("work"))
-            // Inside a git hook these name the real repository.
+            // Each can send a test's git write to a real repository; hooks set some.
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
             .env_remove("GIT_INDEX_FILE")
+            .env_remove("GIT_COMMON_DIR")
+            .env_remove("GIT_CONFIG")
             .env("PATH", format!("{}:{path}", self.path("bin").display()))
             .env("STUB", self.0.path())
             .env("CARGO_REGISTRY_TOKEN", "from-the-environment")
@@ -101,7 +103,8 @@ impl Repo {
 fn commands_take_no_repository_from_the_environment() {
     // Not `Repo::new`, which runs git: nothing is started here.
     let command = Repo(tempfile::tempdir().unwrap()).command("git");
-    for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+    let names = "GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_CONFIG";
+    for name in names.split(' ') {
         let removed = command
             .get_envs()
             .any(|(key, value)| key == name && value.is_none());

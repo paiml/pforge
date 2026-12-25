@@ -627,11 +627,12 @@ fn each_scheduled_rule_fails_on_a_broken_workflow() {
 // Every job on our runners has a cargo home of its own (#69).
 
 /// A `CARGO_HOME=` on `line`: an `echo` may hand it to later steps, an `export`
-/// sets it until this step ends.
-fn set_home(line: &str, home: &str, writes: bool, own: &mut bool, env: &mut bool) {
+/// sets it until this step ends. `writes` says whether a good value is handed on,
+/// and whether a bad one is: a bad one needs less, so no redirect hides it.
+fn set_home(line: &str, home: &str, writes: (bool, bool), own: &mut bool, env: &mut bool) {
     let good = home.starts_with("$RUNNER_TEMP/") || home.starts_with("${RUNNER_TEMP}/");
     if line.starts_with("echo ") {
-        if writes {
+        if writes.0 || (writes.1 && !good) {
             *env = good;
         }
     } else {
@@ -655,7 +656,7 @@ fn env_lines(script: &str) -> Vec<(&str, bool)> {
                 block = own;
             }
             let appended = own || block;
-            block &= line != "{";
+            block &= !line.starts_with('{') && !line.ends_with('{');
             (line, appended)
         })
         .collect();
@@ -669,9 +670,11 @@ fn step_uses_the_shared_home(step: &Value, env: &mut bool) -> bool {
     let script = step["run"].as_str().unwrap_or_default();
     let script = script.replace(['"', '\''], "");
     let mut own = *env && step["env"]["CARGO_HOME"].is_null();
+    // A conditional step may not run, so what it writes does not count.
+    let runs = step["if"].is_null();
+    let named = runs && script.contains("GITHUB_ENV");
     for (line, appended) in env_lines(&script) {
-        // A conditional step may not run, so what it writes does not count.
-        let writes = appended && step["if"].is_null();
+        let writes = (runs && appended, named);
         for word in line.split([' ', '\t', ';', '&', '|', '(', ')', '`']) {
             if let Some(home) = word.strip_prefix("CARGO_HOME=") {
                 set_home(line, home, writes, &mut own, env);
@@ -767,6 +770,26 @@ fn each_cargo_home_rule_fails_on_a_broken_job() {
         ],
         // Taken away again before the call.
         vec![set.clone(), run("unset CARGO_HOME\ncargo build")],
+        // A `{` that shares its line ends the block upward too.
+        vec![
+            run("echo CARGO_HOME=$RUNNER_TEMP/h\n{ echo A=b\n} >> $GITHUB_ENV"),
+            cargo.clone(),
+        ],
+        vec![
+            run("echo CARGO_HOME=$RUNNER_TEMP/h\ntrue && {\n} >> $GITHUB_ENV"),
+            cargo.clone(),
+        ],
+        // A fixed path after a good one, written in ways the rule does not know.
+        vec![
+            set.clone(),
+            run("echo CARGO_HOME=$HOME/.cargo >> $GITHUB_ENV # shared"),
+            cargo.clone(),
+        ],
+        vec![
+            set.clone(),
+            run("echo CARGO_HOME=$HOME/.cargo | tee -a \"$GITHUB_ENV\""),
+            cargo.clone(),
+        ],
     ];
     let missed: Vec<_> = broken
         .iter()

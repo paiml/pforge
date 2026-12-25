@@ -58,7 +58,7 @@ falsification_tests:
     test: "cargo test -p pforge-integration-tests --lib"
     if_fails: "crates can be published from a commit that was never green"
   - id: FALSIFY-RELGATE-005
-    rule: "the tests of this contract start their commands without GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE"
-    prediction: "the command they build removes all three"
+    rule: "the tests of this contract start their commands without GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_COMMON_DIR and GIT_CONFIG"
+    prediction: "the command they build removes all five"
     test: "cargo test -p pforge-integration-tests --lib"
-    if_fails: "run inside a git hook, the tests change the real repository"
+    if_fails: "run inside a git hook, or with one of these exported, the tests change the real repository"
