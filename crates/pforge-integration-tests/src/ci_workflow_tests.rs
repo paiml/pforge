@@ -11,7 +11,7 @@ const GATE: &str = r#"
 runs-on: ${{ (startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository) && fromJSON('["ubuntu-latest"]') || fromJSON('["self-hosted","gate-light"]') }}
 timeout-minutes: 5
 permissions: {}
-needs: [ci, feature-matrix]
+needs: [ci, feature-matrix, non-lib-tests]
 if: always()
 steps:
   - name: Refuse a fork head (skipped is not passing)
@@ -30,7 +30,38 @@ steps:
         echo "feature-matrix failed: ${{ needs.feature-matrix.result }}"
         exit 1
       fi
+      if [ "${{ needs.non-lib-tests.result }}" != "success" ]; then
+        echo "non-lib-tests failed: ${{ needs.non-lib-tests.result }}"
+        exit 1
+      fi
       echo "ci passed"
+"#;
+
+/// Pinned whole, like `gate`: a command changed here is a test that stops running.
+const NON_LIB: &str = r#"
+if: ${{ !startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository }}
+runs-on: [self-hosted, clean-room, tier2, X64]
+timeout-minutes: 30
+permissions: {contents: read}
+steps:
+  - uses: actions/checkout@v5
+    with: {persist-credentials: false}
+  - name: Isolate the target dir
+    run: echo "CARGO_TARGET_DIR=${RUNNER_TEMP}/fm-${{ github.run_id }}-nlt" >> "$GITHUB_ENV"
+  - name: binary and integration tests
+    run: >-
+      cargo test --workspace --exclude pforge-runtime --bins --test '*' --no-fail-fast
+      -- --exact
+      --skip test_pmat_quality_gate_exists
+      --skip test_complexity_enforcement
+      --skip test_satd_detection
+      --skip test_tdg_score
+      --skip test_coverage_tracking
+      --skip test_pre_commit_hook_exists
+  - name: doc tests
+    run: cargo test --workspace --exclude pforge-runtime --doc --no-fail-fast
+  - name: the generated project builds and serves
+    run: cargo test -p pforge-cli --test e2e_scaffold_t -- --ignored
 "#;
 
 /// The whole `ci` job, the call of the shared workflow. One input more or less
@@ -142,6 +173,21 @@ fn other_jobs(bad: &mut Vec<String>, jobs: &Value) {
     );
 }
 
+/// `non-lib-tests` excludes pforge-runtime, so the matrix must run all its tests.
+fn matrix_runs_runtime_tests(bad: &mut Vec<String>, matrix: &Value) {
+    let all = "cargo test -p pforge-runtime ${{ matrix.features }}";
+    let runs = matrix["steps"].as_sequence().is_some_and(|steps| {
+        steps
+            .iter()
+            .any(|s| s["run"].as_str() == Some(all) && s["if"].is_null())
+    });
+    check(
+        bad,
+        runs,
+        "feature-matrix: does not run every pforge-runtime test",
+    );
+}
+
 /// Parsed YAML against a pinned copy, so comments and layout are free.
 fn pinned(bad: &mut Vec<String>, found: &Value, pin: &str, what: &str) {
     let pin: Value = serde_yaml::from_str(pin).expect("the pin is YAML");
@@ -189,6 +235,13 @@ fn violations(yaml: &str) -> Vec<String> {
         GATE,
         "gate: differs from the pinned job",
     );
+    pinned(
+        &mut bad,
+        &jobs["non-lib-tests"],
+        NON_LIB,
+        "non-lib-tests: differs from the pinned job",
+    );
+    matrix_runs_runtime_tests(&mut bad, &jobs["feature-matrix"]);
     pinned(&mut bad, &doc["on"], EVENTS, "on: not the pinned events");
     forbidden_keys(&mut bad, &doc);
     hosted_names(&mut bad, doc);
@@ -205,6 +258,7 @@ fn ci_yml_keeps_every_job_on_self_hosted_x64() {
 fn each_rule_fails_on_a_broken_ci_yml() {
     const GATE_DIFFERS: &str = "gate: differs from the pinned job";
     const COE: &str = "continue-on-error is set";
+    const NON_LIB_DIFFERS: &str = "non-lib-tests: differs from the pinned job";
     let cases = [
         // The shared call.
         (
@@ -350,9 +404,9 @@ fn each_rule_fails_on_a_broken_ci_yml() {
         ),
         ("  gate:\n", "  gate:\n    name: other\n", GATE_DIFFERS),
         ("if: always()", "if: success()", GATE_DIFFERS),
-        ("needs: [ci, feature-matrix]", "needs: [ci]", GATE_DIFFERS),
+        ("needs: [ci, feature-matrix, non-lib-tests]", "needs: [ci]", GATE_DIFFERS),
         (
-            "needs: [ci, feature-matrix]",
+            "needs: [ci, feature-matrix, non-lib-tests]",
             "needs: [feature-matrix]",
             GATE_DIFFERS,
         ),
@@ -383,6 +437,28 @@ fn each_rule_fails_on_a_broken_ci_yml() {
             "jobs:\n",
             "jobs:\n  extra:\n    runs-on: [self-hosted, clean-room, tier2, X64]\n    if: ${{ !startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository }}\n",
             "extra: not in gate.needs",
+        ),
+        // The tests no other job runs (#22).
+        ("  non-lib-tests:\n", "  other-tests:\n", NON_LIB_DIFFERS),
+        ("--bins --test '*'", "--bins", NON_LIB_DIFFERS),
+        ("--doc --no-fail-fast", "--doc || true", NON_LIB_DIFFERS),
+        ("-- --ignored", "", NON_LIB_DIFFERS),
+        ("--skip test_tdg_score", "--skip e2e", NON_LIB_DIFFERS),
+        ("}}-nlt", "}}", NON_LIB_DIFFERS),
+        (
+            "needs: [ci, feature-matrix, non-lib-tests]",
+            "needs: [ci, feature-matrix]",
+            "non-lib-tests: not in gate.needs",
+        ),
+        (
+            "non-lib-tests failed: ${{ needs.non-lib-tests.result }}\"\n            exit 1",
+            "non-lib-tests failed: ${{ needs.non-lib-tests.result }}\"\n            exit 0",
+            GATE_DIFFERS,
+        ),
+        (
+            "run: cargo test -p pforge-runtime ${{",
+            "run: cargo test -p pforge-runtime --lib ${{",
+            "feature-matrix: does not run every pforge-runtime test",
         ),
     ];
     let mut missed = Vec::new();

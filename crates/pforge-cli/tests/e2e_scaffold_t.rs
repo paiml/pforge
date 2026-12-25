@@ -99,6 +99,14 @@ fn version_pin_follows_the_workspace() {
     }
 }
 
+/// The `name` and `version` lines of each registry package in a lock file.
+fn registry_packages(lock: &str) -> Vec<&str> {
+    lock.split("[[package]]")
+        .filter_map(|p| p.split_once("\nsource = "))
+        .map(|(name_and_version, _)| name_and_version)
+        .collect()
+}
+
 #[test]
 #[ignore = "Slow compilation test - builds the generated project"]
 fn generated_project_builds_against_this_workspace_and_serves_a_native_tool() {
@@ -129,6 +137,9 @@ fn generated_project_builds_against_this_workspace_and_serves_a_native_tool() {
          name:\n        type: string\n        required: true\n"
             .to_string(),
     );
+    // What a new user resolves without a lock file is not a required check's question.
+    let lock = crates.join("../Cargo.lock");
+    std::fs::copy(&lock, project.join("Cargo.lock")).expect("copy the workspace's Cargo.lock");
 
     let build = Command::new(env!("CARGO_BIN_EXE_pforge"))
         .arg("build")
@@ -136,6 +147,17 @@ fn generated_project_builds_against_this_workspace_and_serves_a_native_tool() {
         .status()
         .expect("`pforge build` must run");
     assert!(build.success(), "the generated project does not build");
+
+    let read = |file: PathBuf| std::fs::read_to_string(file).expect("Cargo.lock");
+    let (ours, used) = (read(lock), read(project.join("Cargo.lock")));
+    let ours = registry_packages(&ours);
+    let mut newer = registry_packages(&used);
+    assert!(!newer.is_empty(), "no registry package in: {used}");
+    newer.retain(|p| !ours.contains(p));
+    assert!(
+        newer.is_empty(),
+        "not from the workspace's Cargo.lock: {newer:?}"
+    );
 
     let target =
         std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| project.join("target"), PathBuf::from);
