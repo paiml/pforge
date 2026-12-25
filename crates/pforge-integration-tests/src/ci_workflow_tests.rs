@@ -46,8 +46,10 @@ permissions: {contents: read}
 steps:
   - uses: actions/checkout@v5
     with: {persist-credentials: false}
-  - name: Isolate the target dir
-    run: echo "CARGO_TARGET_DIR=${RUNNER_TEMP}/fm-${{ github.run_id }}-nlt" >> "$GITHUB_ENV"
+  - name: Isolate the target dir and the cargo home
+    run: |
+      echo "CARGO_TARGET_DIR=${RUNNER_TEMP}/fm-${{ github.run_id }}-nlt" >> "$GITHUB_ENV"
+      echo "CARGO_HOME=${RUNNER_TEMP}/fm-${{ github.run_id }}-nlt-home" >> "$GITHUB_ENV"
   - name: binary and integration tests
     run: >-
       cargo test --workspace --exclude pforge-runtime --bins --test '*' --no-fail-fast
@@ -620,4 +622,130 @@ fn each_scheduled_rule_fails_on_a_broken_workflow() {
         }
     }
     assert_eq!(missed, Vec::<String>::new());
+}
+
+// Every job on our runners has a cargo home of its own (#69).
+
+/// A `CARGO_HOME=` on `line`: an `echo` may hand it to later steps, an `export`
+/// sets it until this step ends.
+fn set_home(line: &str, home: &str, writes: bool, own: &mut bool, env: &mut bool) {
+    let good = home.starts_with("$RUNNER_TEMP/") || home.starts_with("${RUNNER_TEMP}/");
+    if line.starts_with("echo ") {
+        if writes {
+            *env = good;
+        }
+    } else {
+        *own = good && line.starts_with("export ");
+    }
+}
+
+/// What `step` leaves in `$GITHUB_ENV` is `env`; true if it calls cargo while
+/// CARGO_HOME is not a folder of the job's own.
+fn step_uses_the_shared_home(step: &Value, env: &mut bool) -> bool {
+    let script = step["run"].as_str().unwrap_or_default();
+    let script = script.replace(['"', '\''], "");
+    // A conditional step may not run, so what it writes does not count.
+    let writes = script.contains("GITHUB_ENV") && step["if"].is_null();
+    let mut own = *env && step["env"]["CARGO_HOME"].is_null();
+    for line in script
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.starts_with('#'))
+    {
+        for word in line.split([' ', '\t', ';', '&', '|', '(', ')', '`']) {
+            if let Some(home) = word.strip_prefix("CARGO_HOME=") {
+                set_home(line, home, writes, &mut own, env);
+            } else if !own && !word.contains('=') && word.rsplit('/').next() == Some("cargo") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn shared_home_jobs(file: &str, yaml: &str) -> Vec<String> {
+    let doc: Value = serde_yaml::from_str(yaml).expect("the workflow is YAML");
+    let mut bad = Vec::new();
+    for (name, job) in doc["jobs"].as_mapping().expect("jobs") {
+        // Only a plain hosted name is not ours; anything unclear counts.
+        let runs_on = &job["runs-on"];
+        let plain = runs_on.as_str().is_some_and(|r| !r.contains("${{"));
+        let mut env = false;
+        let mut steps = job["steps"].as_sequence().into_iter().flatten();
+        if !(plain && names_hosted(runs_on))
+            && steps.any(|step| step_uses_the_shared_home(step, &mut env))
+        {
+            let name = name.as_str().unwrap_or_default();
+            bad.push(format!("{file}: {name}: cargo without its own CARGO_HOME"));
+        }
+    }
+    bad
+}
+
+/// Read from the folder, not listed here, so that a new workflow is checked too.
+#[test]
+fn every_cargo_job_on_our_runners_has_its_own_cargo_home() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.github/workflows");
+    let mut read = Vec::new();
+    let mut bad = Vec::new();
+    for entry in std::fs::read_dir(dir).expect("the workflow folder") {
+        let path = entry.expect("a folder entry").path();
+        if path.extension().is_some_and(|e| e == "yml" || e == "yaml") {
+            let name = path.file_name().expect("file name").to_string_lossy();
+            let yaml = std::fs::read_to_string(&path).expect("a workflow");
+            bad.extend(shared_home_jobs(&name, &yaml));
+            read.push(name.into_owned());
+        }
+    }
+    assert!(read.iter().any(|name| name == "ci.yml"), "read {read:?}");
+    bad.sort();
+    assert_eq!(bad, Vec::<String>::new());
+}
+
+#[test]
+fn each_cargo_home_rule_fails_on_a_broken_job() {
+    use serde_json::json;
+    let run = |script: &str| json!({"run": script});
+    let to_env = |home: &str| run(&format!("echo \"CARGO_HOME={home}\" >> \"$GITHUB_ENV\""));
+    let reported = |runs_on: &str, steps: &[serde_json::Value]| {
+        let doc = json!({"jobs": {"j": {"runs-on": runs_on, "steps": steps}}});
+        !shared_home_jobs("s.yml", &doc.to_string()).is_empty()
+    };
+    let (set, cargo) = (to_env("$RUNNER_TEMP/h"), run("cargo build"));
+    let broken = [
+        // The line is missing.
+        vec![cargo.clone()],
+        vec![run("v=$(cargo metadata)")],
+        vec![run("$HOME/.cargo/bin/cargo build")],
+        // A fixed path, also after a good one.
+        vec![to_env("~/.cargo"), cargo.clone()],
+        vec![set.clone(), to_env("$HOME/.cargo"), cargo.clone()],
+        // Set after the first cargo call.
+        vec![cargo.clone(), set.clone()],
+        vec![run("cargo fetch\nexport CARGO_HOME=$RUNNER_TEMP/h")],
+        // $GITHUB_ENV does not reach its own step, and an export ends with it.
+        vec![run(
+            "echo CARGO_HOME=$RUNNER_TEMP/h >> $GITHUB_ENV\ncargo build",
+        )],
+        vec![run("export CARGO_HOME=$RUNNER_TEMP/h"), cargo.clone()],
+        // A step that may not run, and a step with an `env` of its own.
+        vec![json!({"run": set["run"], "if": "false"}), cargo.clone()],
+        vec![
+            set.clone(),
+            json!({"run": "cargo build", "env": {"CARGO_HOME": "/x"}}),
+        ],
+    ];
+    for steps in broken {
+        assert!(reported("self-hosted", &steps), "not reported: {steps:?}");
+    }
+    let good = [
+        vec![set, cargo.clone()],
+        vec![run("export CARGO_HOME=\"$RUNNER_TEMP/h\"\ncargo build")],
+        vec![run("# cargo\necho CARGO_TARGET_DIR=$RUNNER_TEMP/cargo")],
+    ];
+    for steps in good {
+        assert!(!reported("self-hosted", &steps), "reported: {steps:?}");
+    }
+    assert!(reported("${{ matrix.os }}", &[cargo.clone()]));
+    assert!(!reported("ubuntu-latest", &[cargo]));
 }
