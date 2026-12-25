@@ -1,49 +1,17 @@
 # pforge
 
-A declarative framework for building Model Context Protocol (MCP) servers using YAML configuration.
+A framework for building Model Context Protocol (MCP) servers from a YAML file.
 
 [![CI](https://github.com/paiml/pforge/actions/workflows/ci.yml/badge.svg)](https://github.com/paiml/pforge/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/pforge-cli.svg)](https://crates.io/crates/pforge-cli)
 [![crates.io](https://img.shields.io/crates/v/pforge-runtime.svg)](https://crates.io/crates/pforge-runtime)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## MCP Server
-
-**Registry Name:** [io.github.paiml/pforge](https://registry.modelcontextprotocol.io/)
-
-pforge is available in the Model Context Protocol (MCP) Registry. Install it via:
-
-```bash
-# Via Cargo (recommended)
-cargo install pforge-cli
-
-# Then run as MCP server
-pforge serve
-```
-
-**For Maintainers:** See [MCP Registry Publishing Guide](docs/mcp-registry-publish.md) for publishing instructions.
-
 ## What is pforge?
 
-pforge lets you define MCP servers in YAML instead of writing boilerplate code. It's built on top of [pmcp](https://github.com/paiml/pmcp) (rust-mcp-sdk) and generates optimized Rust code from your configuration.
-
-**Quick example:**
-
-```yaml
-forge:
-  name: my-server
-  version: 0.1.0
-  transport: stdio
-
-tools:
-  - type: native
-    name: greet
-    description: "Greet someone"
-    handler:
-      path: handlers::greet_handler
-    params:
-      name: { type: string, required: true }
-```
+You declare the tools of an MCP server in `pforge.yaml`. pforge reads the file
+and serves those tools. The MCP protocol is handled by
+[pmcp](https://github.com/paiml/rust-mcp-sdk).
 
 ## Installation
 
@@ -60,15 +28,28 @@ cargo install --path crates/pforge-cli
 ## Quick Start
 
 ```bash
-# Create new project
 pforge new my-server
 cd my-server
-
-# Run the server
 pforge serve
 ```
 
-The scaffolded project includes a working example handler. Edit `pforge.yaml` to add more tools, then implement handlers in `src/handlers/`.
+The server speaks MCP over stdin and stdout, so point an MCP client at it.
+
+The new project has one tool, which runs a command:
+
+```yaml
+forge:
+  name: my-server
+  version: 0.1.0
+  transport: stdio
+
+tools:
+  - type: cli
+    name: hello
+    description: "Say hello"
+    command: echo
+    args: ["Hello from my-server!"]
+```
 
 ## Handler Types
 
